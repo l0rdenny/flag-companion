@@ -528,7 +528,7 @@ There are 14 epics, in the suggested order of execution. Each one ends in a veri
 
 ### E6 — JSONL log
 
-- [ ] Event types as a `Codable` `enum` in `LogStore`
+- [x] Event types as an `enum` in `LogStore` (`LogEvent`, `LogLine`), encoded by hand in the spec's field order, since `JSONEncoder` alone shuffles the fields
 - [ ] Append-only writer on a serial queue, with batched `fsync` every 1 second
 - [ ] `session_start` when opening and `session_end` when closing the terminal
 - [ ] `seq` counter and command ids per file
