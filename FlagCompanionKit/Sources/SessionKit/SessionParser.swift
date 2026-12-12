@@ -1,3 +1,5 @@
+import Foundation
+
 /// The whole parser for one terminal: `OSCScanner` finds the markers, and
 /// `SessionStateMachine` turns them into commands.
 ///
@@ -32,27 +34,45 @@ public struct SessionParser: Sendable {
     /// When `chunks` finishes (the shell exited), the open command is closed
     /// and the returned stream finishes too.
     ///
+    /// Each event carries the time its chunk arrived, read here and not where
+    /// the event is received: the main thread may be busy drawing when a
+    /// marker arrives, and a late time would shorten or stretch the command.
+    ///
     /// ```swift
-    /// for await event in SessionParser.events(from: terminal.output) {
-    ///     log.write(event)
+    /// for await stamped in SessionParser.events(from: terminal.output) {
+    ///     log.write(stamped.event, at: stamped.time)
     /// }
     /// ```
     public static func events(
         from chunks: AsyncStream<[UInt8]>,
-        outputLimit: Int = CommandOutputLimit.maxBytesPerCommand
-    ) -> AsyncStream<SessionEvent> {
-        let (events, output) = AsyncStream.makeStream(of: SessionEvent.self)
+        outputLimit: Int = CommandOutputLimit.maxBytesPerCommand,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) -> AsyncStream<StampedEvent> {
+        let (events, output) = AsyncStream.makeStream(of: StampedEvent.self)
         // Detached: it must not inherit the caller's actor, which in the app
         // is the main actor.
         let task = Task.detached {
             var parser = SessionParser(outputLimit: outputLimit)
             for await chunk in chunks {
-                for event in parser.feed(chunk) { output.yield(event) }
+                let time = now()
+                for event in parser.feed(chunk) { output.yield(StampedEvent(event: event, time: time)) }
             }
-            for event in parser.finish() { output.yield(event) }
+            let time = now()
+            for event in parser.finish() { output.yield(StampedEvent(event: event, time: time)) }
             output.finish()
         }
         output.onTermination = { _ in task.cancel() }
         return events
+    }
+}
+
+/// An event and the time the output holding it arrived.
+public struct StampedEvent: Equatable, Sendable {
+    public let event: SessionEvent
+    public let time: Date
+
+    public init(event: SessionEvent, time: Date) {
+        self.event = event
+        self.time = time
     }
 }

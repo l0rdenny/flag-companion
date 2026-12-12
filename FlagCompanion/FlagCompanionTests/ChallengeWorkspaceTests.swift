@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import LogStore
 import TerminalKit
 import Testing
 
@@ -16,7 +17,22 @@ private final class FakeTerminal: TerminalEmulating {
     private(set) var wasTerminated = false
 
     func start(_ launch: ShellLaunch) { startedLaunch = launch }
-    func terminate() { wasTerminated = true }
+    /// Like the real terminal, ending the shell finishes its output.
+    func terminate() {
+        wasTerminated = true
+        outputInput.finish()
+    }
+
+    /// The shell prints `text`, markers included.
+    func prints(_ text: String) {
+        outputInput.yield(Array(text.utf8))
+    }
+
+    /// The shell exits on its own, as after `exit`.
+    func shellExits() {
+        outputInput.finish()
+        onExit?()
+    }
     func focus() {}
 }
 
@@ -30,8 +46,14 @@ private final class WorkspaceFixture {
     private(set) var terminals: [FakeTerminal] = []
     private(set) var confirmations = 0
     var userConfirmsClose = false
+    let folder: URL
+
+    init(challengeFolder folder: URL = challengeFolder) {
+        self.folder = folder
+    }
+
     private(set) lazy var workspace = ChallengeWorkspace(
-        challengeFolder: challengeFolder,
+        challengeFolder: folder,
         shell: "/bin/zsh",
         shellIntegration: shellIntegration,
         makeTerminal: { [unowned self] in
@@ -146,4 +168,98 @@ private final class WorkspaceFixture {
     #expect(fixture.confirmations == 1)
     #expect(!fixture.workspace.isLeaving)
     #expect(fixture.workspace.tabs.count == 2)
+}
+
+// MARK: - Session log
+
+/// A challenge folder with an empty `logs/`, in the test's own temporary folder.
+private func temporaryChallengeFolder() throws -> URL {
+    let folder = FileManager.default.temporaryDirectory
+        .appending(path: "ChallengeWorkspaceTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(
+        at: folder.appending(path: "logs"), withIntermediateDirectories: true)
+    return folder
+}
+
+/// Waits for the tab's recording to write its last line, then reads the log.
+@MainActor
+private func logLines(of tab: TerminalTab, in folder: URL) async throws -> [LogLine] {
+    await tab.recording?.value
+    let text = try String(contentsOf: folder.appending(path: "logs/t\(tab.number)-terminal-\(tab.number).jsonl"), encoding: .utf8)
+    return try text.split(separator: "\n").compactMap { try LogLine.decode(String($0)) }
+}
+
+@MainActor
+@Test func closingATabLogsSessionStartThenSessionEndClosed() async throws {
+    let folder = try temporaryChallengeFolder()
+    let fixture = WorkspaceFixture(challengeFolder: folder)
+    fixture.openTabs(1)
+    let tab = try #require(fixture.workspace.selectedTab)
+    fixture.workspace.requestClose(tab)
+
+    let lines = try await logLines(of: tab, in: folder)
+    #expect(lines.map(\.seq) == [1, 2])
+    guard case .sessionStart(let start) = lines.first?.event else {
+        Issue.record("the first line is not session_start")
+        return
+    }
+    #expect(start.term == "t1")
+    #expect(start.tabName == "Terminal 1")
+    #expect(start.shell == "/bin/zsh")
+    #expect(start.integration)
+    #expect(lines.last?.event == .sessionEnd(reason: .closed))
+}
+
+@MainActor
+@Test func commandsAreLoggedBetweenSessionStartAndSessionEnd() async throws {
+    let folder = try temporaryChallengeFolder()
+    let fixture = WorkspaceFixture(challengeFolder: folder)
+    fixture.openTabs(1)
+    let tab = try #require(fixture.workspace.selectedTab)
+    fixture.terminals[0].prints("\u{1B}]133;A\u{07}% \u{1B}]133;C;cmdline_url=ls\u{07}a.txt\r\n\u{1B}]133;D;0\u{07}")
+    fixture.workspace.requestClose(tab)
+
+    let types = try await logLines(of: tab, in: folder).map(\.event.type)
+    #expect(types == ["session_start", "command_start", "command_end", "session_end"])
+}
+
+@MainActor
+@Test func aReopenedChallengeNumbersTabsPastItsExistingLogs() async throws {
+    let folder = try temporaryChallengeFolder()
+    let yesterday = folder.appending(path: "logs/t2-terminal-2.jsonl")
+    try Data("{\"v\":1,\"seq\":57,\"ts\":\"2026-12-11T1".utf8).write(to: yesterday)
+    let fixture = WorkspaceFixture(challengeFolder: folder)
+    fixture.openTabs(1)
+    let tab = try #require(fixture.workspace.selectedTab)
+    #expect(tab.number == 3)
+    #expect(tab.name == "Terminal 3")
+
+    fixture.workspace.requestClose(tab)
+    #expect(try await logLines(of: tab, in: folder).first?.seq == 1)
+    #expect(try String(contentsOf: yesterday, encoding: .utf8).hasSuffix("2026-12-11T1"))  // untouched
+}
+
+@MainActor
+@Test func exitInTheShellLogsSessionEndShellExited() async throws {
+    let folder = try temporaryChallengeFolder()
+    let fixture = WorkspaceFixture(challengeFolder: folder)
+    fixture.openTabs(1)
+    let tab = try #require(fixture.workspace.selectedTab)
+    fixture.terminals[0].shellExits()
+
+    let lines = try await logLines(of: tab, in: folder)
+    #expect(lines.last?.event == .sessionEnd(reason: .shellExited))
+}
+
+@MainActor
+@Test func closingTheWindowLogsSessionEndClosedForEveryTab() async throws {
+    let folder = try temporaryChallengeFolder()
+    let fixture = WorkspaceFixture(challengeFolder: folder)
+    fixture.openTabs(2)
+    let tabs = fixture.workspace.tabs
+    fixture.workspace.closeAllTabs()
+
+    for tab in tabs {
+        #expect(try await logLines(of: tab, in: folder).last?.event == .sessionEnd(reason: .closed))
+    }
 }

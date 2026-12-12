@@ -23,7 +23,11 @@ let package = Package(
             name: "SessionKitTests", dependencies: ["SessionKit"],
             // Real zsh sessions, recorded by scripts/record-session-fixtures.py.
             resources: [.copy("Fixtures")]),
-        .testTarget(name: "LogStoreTests", dependencies: ["LogStore"]),
+        .testTarget(
+            name: "LogStoreTests",
+            // LogCrashWriter is the process the crash test kills.
+            dependencies: ["LogStore", "LogCrashWriter"]),
+        .executableTarget(name: "LogCrashWriter", dependencies: ["LogStore"], path: "Tests/LogCrashWriter"),
         .testTarget(name: "ChallengeLibraryTests", dependencies: ["ChallengeLibrary"]),
         .testTarget(name: "TerminalKitTests", dependencies: ["TerminalKit"]),
     ]

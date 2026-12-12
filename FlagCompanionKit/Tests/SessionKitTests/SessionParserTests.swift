@@ -1,5 +1,6 @@
 import Foundation
 import SessionKit
+import Synchronization
 import Testing
 
 private func bytes(_ text: String) -> [UInt8] { Array(text.utf8) }
@@ -37,13 +38,29 @@ private func bytes(_ text: String) -> [UInt8] { Array(text.utf8) }
     input.finish()  // the shell exited
 
     var received: [SessionEvent] = []
-    for await event in SessionParser.events(from: chunks) { received.append(event) }
+    for await stamped in SessionParser.events(from: chunks) { received.append(stamped.event) }
 
     // Output outside a command comes out as it arrives, so its chunks follow
     // the input's: compare the commands, and the raw bytes joined.
     #expect(received.filter(\.isCommand) == expected.filter(\.isCommand))
     #expect(received.filter(\.isCommand).count == 8)  // four commands, a start and an end each
     #expect(received.flatMap(\.rawBytes) == expected.flatMap(\.rawBytes))
+}
+
+@Test func streamStampsEachEventWithTheTimeItsChunkArrived() async {
+    // One time per chunk, and one more when the shell exits.
+    let times = Mutex([100, 102, 105].map { Date(timeIntervalSince1970: $0) })
+    let (chunks, input) = AsyncStream.makeStream(of: [UInt8].self)
+    input.yield(bytes("\u{1B}]133;A\u{07}\u{1B}]133;C;cmdline_url=sleep%202\u{07}"))
+    input.yield(bytes("\u{1B}]133;D;0\u{07}"))
+    input.finish()
+
+    var received: [StampedEvent] = []
+    let events = SessionParser.events(from: chunks, now: { times.withLock { $0.removeFirst() } })
+    for await stamped in events { received.append(stamped) }
+
+    #expect(received.map(\.time) == [Date(timeIntervalSince1970: 100), Date(timeIntervalSince1970: 102)])
+    #expect(received.first?.event == .commandStart(id: "c1", command: "sleep 2", directory: nil))
 }
 
 extension SessionEvent {
