@@ -96,6 +96,16 @@ private final class SyncCounter: Sendable {
         calls.withLock { $0 += 1 }
         return 0
     }
+
+    /// Waits for the `count`-th sync, however late a busy machine runs the
+    /// timer: a fixed sleep made these tests fail on CI when it ran late.
+    func waitFor(_ count: Int) async throws {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while self.count < count {
+            try #require(ContinuousClock.now < deadline, "sync number \(count) never came")
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
 }
 
 private func writer(
@@ -106,11 +116,13 @@ private func writer(
 
 @Test func manyAppendsWithinTheIntervalShareOneSync() async throws {
     let counter = SyncCounter()
-    let writer = try writer(at: try temporaryLogURL(), counting: counter)
+    // A whole second, so 50 appends fit inside one interval even on a busy machine.
+    let writer = try writer(at: try temporaryLogURL(), counting: counter, every: .seconds(1))
     for _ in 0..<50 { try await writer.append(.recordingPaused) }
     #expect(counter.count == 0)  // scheduled, not yet run
 
-    try await Task.sleep(for: .milliseconds(400))
+    try await counter.waitFor(1)
+    await writer.close()  // nothing pending: closing adds no sync
     #expect(counter.count == 1)
 }
 
@@ -118,9 +130,9 @@ private func writer(
     let counter = SyncCounter()
     let writer = try writer(at: try temporaryLogURL(), counting: counter)
     try await writer.append(.recordingPaused)
-    try await Task.sleep(for: .milliseconds(400))
+    try await counter.waitFor(1)
     try await writer.append(.recordingResumed)
-    try await Task.sleep(for: .milliseconds(400))
+    try await counter.waitFor(2)
     #expect(counter.count == 2)
 }
 
