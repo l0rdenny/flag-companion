@@ -1,10 +1,12 @@
 import ChallengeLibrary
 import Foundation
+import LogStore
 import Observation
 import TerminalKit
 
 /// One terminal tab in a challenge window. The name is editable; the number
-/// stays fixed, because the spec names log files `t<N>-<name>.jsonl`.
+/// stays fixed, because the spec names log files `t<N>-<name>.jsonl`, and it
+/// is never reused within the challenge, so every session has its own file.
 @Observable
 final class TerminalTab: Identifiable {
     let id = UUID()
@@ -13,6 +15,10 @@ final class TerminalTab: Identifiable {
     let terminal: any TerminalEmulating
     /// Parses the terminal's output into commands; ends when the shell exits.
     @ObservationIgnored var recording: Task<Void, Never>?
+    /// Set before the app ends the shell (the tab's close button, the window
+    /// closing), so the log says `closed` instead of `shell_exited`. It must
+    /// be set before `terminate()`, which lets `recording` reach its end.
+    @ObservationIgnored var closedByApp = false
 
     init(number: Int, terminal: any TerminalEmulating) {
         self.number = number
@@ -36,7 +42,9 @@ final class ChallengeWorkspace {
     /// Set when the user goes back to the library; the window then closes itself.
     private(set) var isLeaving = false
 
-    @ObservationIgnored private var nextTabNumber = 1
+    /// Starts past the challenge's existing logs, so a reopened challenge
+    /// never writes into yesterday's files.
+    @ObservationIgnored private var nextTabNumber: Int
     @ObservationIgnored private let shell: String
     @ObservationIgnored private let shellIntegration: URL?
     @ObservationIgnored private let makeTerminal: @MainActor () -> any TerminalEmulating
@@ -51,6 +59,8 @@ final class ChallengeWorkspace {
             .ask
     ) {
         self.challengeFolder = challengeFolder
+        self.nextTabNumber = LogFiles.nextTerminalNumber(
+            in: challengeFolder.appending(path: ChallengeSubfolder.logs.rawValue, directoryHint: .isDirectory))
         self.shell = shell
         self.shellIntegration = shellIntegration
         self.makeTerminal = makeTerminal
@@ -71,7 +81,10 @@ final class ChallengeWorkspace {
         tab.terminal.onExit = { [weak self, weak tab] in
             if let tab { self?.remove(tab) }
         }
-        tab.recording = SessionRecording.start(tabNumber: tab.number, output: tab.terminal.output)
+        tab.recording = SessionRecording.start(
+            tabNumber: tab.number, output: tab.terminal.output, logFile: logFile(for: tab),
+            sessionStart: sessionStart(for: tab),
+            endReason: { tab.closedByApp ? .closed : .shellExited })
         tab.terminal.start(
             ShellLaunch.login(shell: shell, in: filesFolder, integration: shellIntegration))
         tabs.append(tab)
@@ -81,6 +94,7 @@ final class ChallengeWorkspace {
     /// Closes the tab, asking first when a program is still running in it.
     func requestClose(_ tab: TerminalTab) {
         if tab.terminal.hasRunningCommand && !confirmClosingRunningTab(tab) { return }
+        tab.closedByApp = true
         tab.terminal.terminate()
         remove(tab)
     }
@@ -109,10 +123,40 @@ final class ChallengeWorkspace {
 
     /// Ends every shell, for example when the window closes.
     func closeAllTabs() {
-        for tab in tabs { tab.terminal.terminate() }
+        for tab in tabs {
+            tab.closedByApp = true
+            tab.terminal.terminate()
+        }
         tabs.removeAll()
         selectedTabID = nil
     }
+
+    /// `logs/t<N>-<tab name>.jsonl`, named once when the tab opens: renaming
+    /// the tab later does not rename the file.
+    private func logFile(for tab: TerminalTab) -> URL {
+        let name = (try? Slug(tab.name).value) ?? "terminal"
+        return challengeFolder.appending(path: ChallengeSubfolder.logs.rawValue, directoryHint: .isDirectory)
+            .appending(path: "t\(tab.number)-\(name).jsonl")
+    }
+
+    private func sessionStart(for tab: TerminalTab) -> SessionStart {
+        SessionStart(
+            term: "t\(tab.number)", tabName: tab.name, shell: shell,
+            cwd: (filesFolder.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath,
+            host: Self.hostName, appVersion: Self.appVersion, integration: shellIntegration != nil)
+    }
+
+    /// The Mac's network name, such as `MacBook-Pro-67`, the same one zsh
+    /// shows in `$HOST`, without the `.local` suffix.
+    private static let hostName: String = {
+        var buffer = [CChar](repeating: 0, count: Int(MAXHOSTNAMELEN))
+        guard gethostname(&buffer, buffer.count) == 0 else { return "unknown" }
+        let name = String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init), as: UTF8.self)
+        return name.hasSuffix(".local") ? String(name.dropLast(".local".count)) : name
+    }()
+
+    private static let appVersion =
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
 
     private func remove(_ tab: TerminalTab) {
         guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }

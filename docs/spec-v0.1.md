@@ -175,7 +175,7 @@ The disk is the source of truth: the library is just a reading of the folders in
 - Possible statuses: `todo`, `in_progress`, `solved`, `abandoned`.
 - Folder names are slugs (lowercase, hyphens). The display name lives in the JSON.
 - A new terminal opens with `files/` as its current directory.
-- Each terminal writes to `logs/t<N>-<tab-name>.jsonl`. Renaming the tab does not rename the file; the name is recorded in the `session_start` event.
+- Each terminal writes to `logs/t<N>-<tab-name>.jsonl`. Renaming the tab does not rename the file; the name is recorded in the `session_start` event. `N` is never reused within a challenge: a reopened challenge numbers its tabs past the existing logs, so every file holds exactly one session.
 - Custom tabs are files in `notes/`; tab order lives in `tabs`.
 - Edits made outside the app are accepted. In v0.1 the app rereads files when it becomes active; in v0.2 it watches for changes with FSEvents.
 - Folders are created with `0700` and files with `0600`.
@@ -529,12 +529,12 @@ There are 14 epics, in the suggested order of execution. Each one ends in a veri
 ### E6 — JSONL log
 
 - [x] Event types as an `enum` in `LogStore` (`LogEvent`, `LogLine`), encoded by hand in the spec's field order, since `JSONEncoder` alone shuffles the fields
-- [ ] Append-only writer on a serial queue, with batched `fsync` every 1 second
-- [ ] `session_start` when opening and `session_end` when closing the terminal
-- [ ] `seq` counter and command ids per file
-- [ ] Clean `raw_chunk` output with `OutputCleaner` and skip it when nothing is left: every session starts with one holding only zsh's `PROMPT_SP`
-- [ ] Reader that ignores unknown types and discards a malformed last line
-- [ ] "Crash" test: kill the process mid-write and check that the file remains readable
+- [x] Append-only writer on a serial queue, with batched `fsync` every 1 second (`LogWriter`, an actor on its own `DispatchSerialQueue`; plain `fsync`, not `F_FULLFSYNC`, until a lost log after a power cut shows the drive's cache matters)
+- [x] `session_start` when opening and `session_end` when closing the terminal (both written by the tab's recording task, `session_end` after the parser's last event, so nothing the shell printed can follow it)
+- [x] `seq` counter and command ids per file (every terminal session gets a new file: tab numbers start past the challenge's existing `t<N>-` logs, and `LogWriter` opens with `O_EXCL`, so a file a crash cut short is never appended to)
+- [x] Clean `raw_chunk` output with `OutputCleaner` and skip it when nothing is left: every session starts with one holding only zsh's `PROMPT_SP` (pieces are gathered and cleaned together, so a split color sequence is cleaned whole, and written after 1 second without new output, at 16 KB cut at a line, or before the next event)
+- [x] Reader that ignores unknown types and discards a malformed last line (`LogReader`; a malformed line anywhere else throws with its number, since a crash can only cut the end)
+- [x] "Crash" test: kill the process mid-write and check that the file remains readable (`LogCrashTests` runs `LogCrashWriter`, sends it SIGKILL mid-write and checks that `LogReader` reads every line whose `append` returned, with no `fsync`)
 
 **Done when:** a challenge solved in the app leaves a file in `logs/` that the `LogStore` reader rebuilds without errors, even after a `kill -9` on the app.
 
