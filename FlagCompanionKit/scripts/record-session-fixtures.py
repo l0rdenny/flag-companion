@@ -45,6 +45,15 @@ PROMPT='ctf@box %~ %# '
 
 # Each step is what to type and how long to keep reading output afterwards.
 SCENARIOS = {
+    "fullscreen": [
+        (b"", 1.5),
+        (b"echo before && vim -Nu NONE -i NONE -n && echo after\r", 1.2),
+        (b"iPRIVATE_VIM_TEXT\x1b:q!\r", 1.0),
+        (b"printf 'PRIVATE_LESS_TEXT\\n' | less\r", 0.8),
+        (b"q", 0.8),
+        (b"echo recovered\r", 0.8),
+        (b"exit\r", 0.8),
+    ],
     # The "Done when" of E5: three pairs with exit codes 0, 1 and 0.
     "basic": [
         (b"", 1.5),  # first prompt

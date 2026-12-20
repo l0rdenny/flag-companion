@@ -112,7 +112,7 @@ extension SessionEvent {
     fileprivate var commandID: String? {
         switch self {
         case .commandStart(let id, _, _), .commandEnd(let id, _, _): id
-        case .rawChunk: nil
+        case .rawChunk, .alternateScreen: nil
         }
     }
 }

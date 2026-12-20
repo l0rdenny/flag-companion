@@ -26,7 +26,8 @@ let package = Package(
         .testTarget(
             name: "LogStoreTests",
             // LogCrashWriter is the process the crash test kills.
-            dependencies: ["LogStore", "LogCrashWriter"]),
+            dependencies: ["LogStore", "LogCrashWriter"],
+            resources: [.copy("Fixtures")]),
         .executableTarget(name: "LogCrashWriter", dependencies: ["LogStore"], path: "Tests/LogCrashWriter"),
         .testTarget(name: "ChallengeLibraryTests", dependencies: ["ChallengeLibrary"]),
         .testTarget(name: "TerminalKitTests", dependencies: ["TerminalKit"]),

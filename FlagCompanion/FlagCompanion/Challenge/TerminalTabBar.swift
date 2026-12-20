@@ -34,6 +34,16 @@ private struct TerminalTabButton: View {
 
     var body: some View {
         HStack(spacing: 6) {
+            if tab.recordingOverflow {
+                Label("Recording stopped", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .help("Output arrived faster than it could be saved. Open a new tab to record again.")
+            } else if tab.isUntracked {
+                Label("Not tracked", systemImage: "eye.slash")
+                    .font(.caption)
+                    .help("Full-screen output is excluded from the session log.")
+            }
             TabTitle(tab: tab, isRenaming: $isRenaming, draftName: $draftName)
             Button("Close Tab", systemImage: "xmark") { workspace.requestClose(tab) }
                 .labelStyle(.iconOnly)

@@ -63,6 +63,41 @@ private func bytes(_ text: String) -> [UInt8] { Array(text.utf8) }
     #expect(received.first?.event == .commandStart(id: "c1", command: "sleep 2", directory: nil))
 }
 
+@Test(arguments: ["47", "1047", "1049"])
+func alternateScreenIgnoresEmbeddedMarkersAndRepeatedSwitches(mode: String) {
+    let enter = "\u{1B}[?\(mode)h"
+    let leave = "\u{1B}[?\(mode)l"
+    let start = "\u{1B}]133;C;cmdline_url=vim\u{07}"
+    let end = "\u{1B}]133;D;1\u{07}"
+    var parser = SessionParser(outputLimit: 2)
+    let stream = start + "a" + enter + enter + "hidden" + end + leave + leave + "b" + end
+    let events = bytes(stream).flatMap { parser.feed([$0]) }
+    #expect(events == [
+        .commandStart(id: "c1", command: "vim", directory: nil),
+        .alternateScreen(true), .alternateScreen(false),
+        .commandEnd(id: "c1", exitCode: 1, output: CommandOutput(bytes("ab"))),
+    ])
+}
+
+@Test func shellExitInsideAlternateScreenClosesCommandOnce() {
+    var parser = SessionParser()
+    _ = parser.feed(bytes("\u{1B}]133;C\u{07}ok\u{1B}[?1049hhidden"))
+    #expect(parser.finish() == [
+        .alternateScreen(false),
+        .commandEnd(id: "c1", exitCode: nil, output: CommandOutput(bytes("ok"))),
+    ])
+    #expect(parser.finish().isEmpty)
+}
+
+@Test func rawScreenDoesNotLeakOutputOrInventCommands() {
+    var parser = SessionParser()
+    let events = parser.feed(bytes("a\u{1B}[?47hsecret\u{1B}[?47lb"))
+    #expect(events == [
+        .rawChunk(output: bytes("a")), .alternateScreen(true),
+        .alternateScreen(false), .rawChunk(output: bytes("b")),
+    ])
+}
+
 extension SessionEvent {
     fileprivate var isCommand: Bool { !isRawChunk }
     fileprivate var isRawChunk: Bool {

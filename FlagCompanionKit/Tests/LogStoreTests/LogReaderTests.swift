@@ -10,6 +10,32 @@ private func read(_ text: String) throws -> LogFile {
     try LogReader.read(Data(text.utf8))
 }
 
+/// Sanitized interactive SSH recording. Only the numbered test lines retain
+/// their original block boundaries. Login, prompts and identifiers are excluded.
+@Test func sshReplayPreservesEveryRowAcrossChunksAndFinalRemainder() throws {
+    let url = try #require(Bundle.module.url(forResource: "ssh", withExtension: "jsonl", subdirectory: "Fixtures"))
+    let log = try LogReader.read(contentsOf: url)
+    #expect(!log.discardedLastLine)
+    #expect(log.lines.map(\.seq) == Array(1...10))
+    var text = ""
+    var chunks = 0
+    for line in log.lines {
+        switch line.event {
+        case .sessionStart, .commandStart("c1", "ssh fixture", _), .sessionEnd(.closed): break
+        case .rawChunk("c1", let part):
+            chunks += 1
+            text += part
+        case .commandEnd("c1", 0, let remainder, false, let bytes, _):
+            text += remainder
+            #expect(text.utf8.count == bytes)
+        default: Issue.record("Unexpected event at sequence \(line.seq)")
+        }
+    }
+    #expect(chunks == 6)
+    let expected = (30000...38000).map { "FC-E7-\($0)\n" }.joined()
+    #expect(text == expected)
+}
+
 @Test func aCompleteFileIsReadWhole() throws {
     let log = try read([start, paused, end].joined(separator: "\n") + "\n")
     #expect(log.lines.map(\.seq) == [1, 2, 3])

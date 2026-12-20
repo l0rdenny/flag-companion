@@ -12,12 +12,20 @@ public struct SessionParser: Sendable {
     private var scanner = OSCScanner()
     private var machine: SessionStateMachine
 
-    public init(outputLimit: Int = CommandOutputLimit.maxBytesPerCommand) {
-        machine = SessionStateMachine(outputLimit: outputLimit)
+    public init(outputLimit: Int = CommandOutputLimit.maxBytesPerCommand, streaming: Bool = false) {
+        machine = SessionStateMachine(outputLimit: outputLimit, streaming: streaming)
     }
 
     public mutating func feed(_ chunk: [UInt8]) -> [SessionEvent] {
         scanner.feed(chunk).flatMap { machine.handle($0) }
+    }
+
+    /// A marker split across resume must finish on the private side.
+    public var hasPendingEscape: Bool { scanner.hasPendingEscape }
+
+    /// Drop the last private path but keep the prompt, screen and command identity.
+    public mutating func resumeRecording() {
+        machine.forgetDirectory()
     }
 
     /// Ends the session, closing a command the shell never ended.
@@ -39,20 +47,21 @@ public struct SessionParser: Sendable {
     /// marker arrives, and a late time would shorten or stretch the command.
     ///
     /// ```swift
-    /// for await stamped in SessionParser.events(from: terminal.output) {
+    /// for await stamped in SessionParser.events(from: chunks) {
     ///     log.write(stamped.event, at: stamped.time)
     /// }
     /// ```
     public static func events(
         from chunks: AsyncStream<[UInt8]>,
         outputLimit: Int = CommandOutputLimit.maxBytesPerCommand,
+        streaming: Bool = false,
         now: @escaping @Sendable () -> Date = { Date() }
     ) -> AsyncStream<StampedEvent> {
         let (events, output) = AsyncStream.makeStream(of: StampedEvent.self)
         // Detached: it must not inherit the caller's actor, which in the app
         // is the main actor.
         let task = Task.detached {
-            var parser = SessionParser(outputLimit: outputLimit)
+            var parser = SessionParser(outputLimit: outputLimit, streaming: streaming)
             for await chunk in chunks {
                 let time = now()
                 for event in parser.feed(chunk) { output.yield(StampedEvent(event: event, time: time)) }

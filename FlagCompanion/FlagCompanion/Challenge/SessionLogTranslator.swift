@@ -3,7 +3,7 @@ import LogStore
 import SessionKit
 
 /// A log event and the time it happened.
-struct TimedLogEvent: Equatable {
+nonisolated struct TimedLogEvent: Equatable, Sendable {
     let event: LogEvent
     let time: Date
 }
@@ -12,29 +12,28 @@ struct TimedLogEvent: Equatable {
 /// output and measures how long it ran, from the times the parser read its
 /// `C` and `D` markers.
 ///
-/// Output with no command around it arrives in pieces as small as one
-/// keystroke's echo, and a color sequence can be split between two of them.
-/// So it is gathered and cleaned as one `raw_chunk`, written when:
-///
-/// - another event arrives, so the log keeps the order things happened in;
-/// - no new output arrived for `quietPeriod` (see `flushIfQuiet(at:)`), so
-///   output does not wait in memory while the user reads it;
-/// - it passes `maxPendingBytes`, so output that never stops (`yes` without
-///   the shell integration) cannot grow without limit.
-///
+/// A running command owns every raw block between its markers. Its last
+/// partial block goes in command_end. Previously emitted bytes count toward
+/// the total but never appear twice. Idle output has no command ID.
 /// ```swift
 /// var translator = SessionLogTranslator()
 /// for timed in translator.logEvents(for: stamped) {
 ///     try await writer.append(timed.event, at: timed.time)
 /// }
 /// ```
-struct SessionLogTranslator {
+nonisolated struct SessionLogTranslator {
+    var interrupted = false
+    private var pausedDuringCommand = false
+
+    mutating func markPause() {
+        pausedDuringCommand = current != nil
+    }
     var quietPeriod: TimeInterval = 1
     var maxPendingBytes = 16 * 1024
 
     /// When each running command started; a command leaves it when it ends.
-    private var startTimes: [String: Date] = [:]
-    /// Output with no command around it, not yet written.
+    private var current: (id: String, command: String, start: Date)?
+    private var commandBytes = 0
     private var pendingRaw: [UInt8] = []
     /// When the first pending piece arrived: the `raw_chunk`'s time.
     private var pendingSince: Date?
@@ -46,63 +45,76 @@ struct SessionLogTranslator {
     mutating func logEvents(for stamped: StampedEvent) -> [TimedLogEvent] {
         switch stamped.event {
         case .commandStart(let id, let command, let directory):
-            startTimes[id] = stamped.time
+            let previous = flush()
+            pausedDuringCommand = false
+            current = (id, command, stamped.time)
+            commandBytes = 0
             let event = LogEvent.commandStart(id: id, cmd: command, cwd: directory.map(Self.abbreviatingHome))
-            return flush() + [TimedLogEvent(event: event, time: stamped.time)]
+            return previous + [TimedLogEvent(event: event, time: stamped.time)]
 
         case .commandEnd(let id, let exitCode, let output):
-            let start = startTimes.removeValue(forKey: id) ?? stamped.time
-            // Never negative, even if the Mac's clock was set back mid-command.
+            let start = current?.start ?? stamped.time
+            let text = commandBytes > 0 ? OutputCleaner.clean(pendingRaw) : OutputCleaner.clean(output)
             let durationMs = max(0, Int((stamped.time.timeIntervalSince(start) * 1000).rounded()))
             let event = LogEvent.commandEnd(
-                id: id, exit: exitCode, output: OutputCleaner.clean(output), truncated: output.isTruncated,
-                bytes: output.totalBytes, durationMs: durationMs)
-            return flush() + [TimedLogEvent(event: event, time: stamped.time)]
+                id: id, exit: exitCode, output: text, truncated: interrupted || pausedDuringCommand || output.isTruncated,
+                bytes: commandBytes + output.totalBytes, durationMs: durationMs)
+            current = nil
+            resetPending()
+            return [TimedLogEvent(event: event, time: stamped.time)]
+
+        case .alternateScreen(let active):
+            guard active, let current else { return flush() }
+            let gap = LogEvent.untracked(id: current.id, cmd: current.command, reason: .alternateScreen)
+            return flush() + [TimedLogEvent(event: gap, time: stamped.time)]
 
         case .rawChunk(let bytes):
-            if pendingSince == nil { pendingSince = stamped.time }
-            lastRawTime = stamped.time
-            pendingRaw += bytes
-            return pendingRaw.count >= maxPendingBytes ? flushUpToLastLine() : []
+            return accumulate(bytes, at: stamped.time)
         }
     }
 
-    /// The pending output, when none arrived for `quietPeriod` before `now`.
+    private mutating func accumulate(_ bytes: [UInt8], at time: Date) -> [TimedLogEvent] {
+        if current != nil { commandBytes += bytes.count }
+        if pendingSince == nil { pendingSince = time }
+        lastRawTime = time
+        pendingRaw += bytes
+        var events: [TimedLogEvent] = []
+        while pendingRaw.count >= maxPendingBytes {
+            let cut = OutputCleaner.prefixLength(pendingRaw, limit: maxPendingBytes)
+            guard cut > 0 else { break }
+            events += drain(cut)
+        }
+        return events
+    }
+
     mutating func flushIfQuiet(at now: Date) -> [TimedLogEvent] {
-        guard let lastRawTime, now.timeIntervalSince(lastRawTime) >= quietPeriod else { return [] }
-        return flush()
+        guard let pendingSince, let lastRawTime else { return [] }
+        let due = current == nil
+            ? now.timeIntervalSince(lastRawTime) >= quietPeriod
+            : now.timeIntervalSince(pendingSince) >= 30
+        guard due else { return [] }
+        let cut = OutputCleaner.prefixLength(pendingRaw, limit: pendingRaw.count)
+        let events = drain(cut)
+        if !pendingRaw.isEmpty { self.pendingSince = now }
+        return events
     }
 
-    /// All the pending output, as one cleaned `raw_chunk`, or nothing when
-    /// cleaning leaves no text: every session starts with zsh's `PROMPT_SP`,
-    /// which is only spaces and `\r` once its `%` is overwritten.
-    mutating func flush() -> [TimedLogEvent] {
-        defer {
-            pendingRaw = []
-            pendingSince = nil
-            lastRawTime = nil
-        }
-        guard let pendingSince else { return [] }
-        let text = OutputCleaner.clean(pendingRaw)
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
-        return [TimedLogEvent(event: .rawChunk(id: nil, output: text), time: pendingSince)]
+    mutating func flush() -> [TimedLogEvent] { drain(pendingRaw.count, final: true) }
+
+    private mutating func resetPending() {
+        pendingRaw = []
+        pendingSince = nil
+        lastRawTime = nil
     }
 
-    /// Writes the pending output up to its last newline and keeps the rest,
-    /// so a color sequence at the cut is cleaned whole with what follows.
-    /// With no newline at all, everything is written.
-    private mutating func flushUpToLastLine() -> [TimedLogEvent] {
-        guard let newline = pendingRaw.lastIndex(of: UInt8(ascii: "\n")), newline < pendingRaw.count - 1 else {
-            return flush()
-        }
-        let rest = Array(pendingRaw[(newline + 1)...])
-        let last = lastRawTime
-        pendingRaw.removeSubrange((newline + 1)...)
-        let written = flush()
-        pendingRaw = rest
-        pendingSince = last
-        lastRawTime = last
-        return written
+    private mutating func drain(_ count: Int, final: Bool = false) -> [TimedLogEvent] {
+        guard count > 0, let time = pendingSince else { return [] }
+        let text = OutputCleaner.clean(Array(pendingRaw.prefix(count)), trimEnd: final || current == nil)
+        pendingRaw.removeFirst(count)
+        pendingSince = pendingRaw.isEmpty ? nil : lastRawTime
+        guard !text.isEmpty else { return [] }
+        if current == nil && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return [] }
+        return [TimedLogEvent(event: .rawChunk(id: current?.id, output: text), time: time)]
     }
 
     /// `/Users/me/CTFs/x` becomes `~/CTFs/x`, as in `session_start`.

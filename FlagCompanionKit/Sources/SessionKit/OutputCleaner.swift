@@ -14,10 +14,32 @@
 /// OutputCleaner.clean(Array("\u{1B}[31m10%\r100%\r\n".utf8))  // "100%\n"
 /// ```
 public enum OutputCleaner {
-    public static func clean(_ bytes: [UInt8]) -> String {
+    /// Find a cut that leaves split UTF-8 scalars and control sequences pending.
+    /// Prefer line boundaries to keep carriage-return redraws together.
+    public static func prefixLength(_ bytes: [UInt8], limit: Int) -> Int {
+        let count = min(bytes.count, limit)
+        if let newline = bytes.prefix(count).lastIndex(of: 10) { return newline + 1 }
+        guard count > 0 else { return 0 }
+        if let esc = bytes.prefix(count).lastIndex(of: escape), count - esc < 1024 {
+            let suffix = bytes[esc..<count]
+            if suffix.count == 1 { return esc }
+            if suffix[esc + 1] == 91 && !suffix.dropFirst(2).contains(where: { (64...126).contains($0) }) {
+                return esc
+            }
+            if suffix[esc + 1] == 93 && !suffix.contains(bell) { return esc }
+            if suffix.dropFirst().allSatisfy({ (32...47).contains($0) }) { return esc }
+        }
+        var start = count - 1
+        while start > 0 && (128...191).contains(bytes[start]) { start -= 1 }
+        let first = bytes[start]
+        let length = first >= 240 ? 4 : first >= 224 ? 3 : first >= 194 ? 2 : 1
+        return start + length > count ? start : count
+    }
+
+    public static func clean(_ bytes: [UInt8], trimEnd: Bool = true) -> String {
         let text = String(decoding: removingEscapeSequences(from: bytes), as: UTF8.self)
         var result = applyingCarriageReturns(to: text)
-        while result.unicodeScalars.last == " " { result.unicodeScalars.removeLast() }
+        while trimEnd && result.unicodeScalars.last == " " { result.unicodeScalars.removeLast() }
         return result
     }
 
