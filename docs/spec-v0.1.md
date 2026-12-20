@@ -463,12 +463,12 @@ There are 14 epics, in the suggested order of execution. Each one ends in a veri
 ### E1 — PTY spike (learning)
 
 - [ ] Read `man openpty`, `man forkpty` and `man termios`
-- [ ] Write a command-line program in Swift (or C) that creates a PTY, starts `/bin/zsh` and relays input and output
+- [x] Write a command-line program in Swift (or C) that creates a PTY, starts `/bin/zsh` and relays input and output
 - [ ] Print the bytes zsh returns in hexadecimal and identify the prompt's escape sequences
-- [ ] Run `vim` inside it and observe `ESC[?1049h` and `ESC[?1049l`
-- [ ] Handle resizing with `TIOCSWINSZ` and `SIGWINCH`
-- [ ] Handle the child process exiting (`waitpid`) and close the descriptors
-- [ ] Write up what you learned (it can become the first blog post)
+- [x] Run `vim` inside it and observe `ESC[?1049h` and `ESC[?1049l`
+- [x] Handle resizing with `TIOCSWINSZ` and `SIGWINCH`
+- [x] Handle the child process exiting (`waitpid`) and close the descriptors
+- [x] Write up what you learned (it can become the first blog post) (`spikes/pty-relay/NOTES.md`)
 
 **Done when:** the spike runs zsh and vim in a usable way and you can explain the role of the master side, the slave side and the line discipline.
 
@@ -490,7 +490,7 @@ There are 14 epics, in the suggested order of execution. Each one ends in a veri
 
 - [ ] Detect first launch
 - [ ] Assistant with the five steps from "First-run setup"
-- [ ] Root folder selection with `NSOpenPanel` (including creating a new folder)
+- [x] Root folder selection with `NSOpenPanel` (including creating a new folder) (from the library for now; the assistant will reuse it)
 - [ ] Detect `$SHELL` and warn when it is not zsh
 - [ ] Save preferences in `UserDefaults`
 - [ ] Settings window (⌘,) with the same options
@@ -499,14 +499,14 @@ There are 14 epics, in the suggested order of execution. Each one ends in a veri
 
 ### E4 — Embedded terminal with tabs
 
-- [ ] Add SwiftTerm through Swift Package Manager
-- [ ] Wrap `LocalProcessTerminalView` in `NSViewRepresentable`, behind a `TerminalEmulating` protocol
-- [ ] Start zsh with the challenge's `files/` as current directory
-- [ ] Tabs: create (⌘T), close (⌘W), switch (⌘1 to ⌘9), rename by double-clicking
-- [ ] Ask before closing a tab with a running process
-- [ ] Keep processes alive when switching tabs
+- [x] Add SwiftTerm through Swift Package Manager
+- [x] Wrap `LocalProcessTerminalView` in `NSViewRepresentable`, behind a `TerminalEmulating` protocol
+- [x] Start zsh with the challenge's `files/` as current directory
+- [x] Tabs: create (⌘T), close (⌘W), switch (⌘1 to ⌘9), rename by double-clicking
+- [x] Ask before closing a tab with a running process
+- [x] Keep processes alive when switching tabs
 - [ ] Configurable font and theme (monospaced, light and dark)
-- [ ] Split window: terminal on the left, notes area on the right (empty for now), resizable
+- [x] Split window: terminal on the left, notes area on the right (empty for now), resizable
 
 **Done when:** you can work on a challenge with three tabs, including `vim` and `ssh`, with no noticeable difference from macOS Terminal.
 
@@ -550,13 +550,13 @@ There are 14 epics, in the suggested order of execution. Each one ends in a veri
 
 ### E8 — Notes
 
-- [ ] Context and Findings tabs reading and writing `notes/context.md` and `notes/findings.md`
-- [ ] Monospaced text editor with autosave (1-second debounce)
-- [ ] Rendered Markdown preview, switchable with the editor
-- [ ] Create a custom tab through + (creates the file and updates `tabs`)
-- [ ] Rename and remove custom tabs
-- [ ] Reread files when the app becomes active (edits made in Obsidian)
-- [ ] The ← button in the header returns to the library
+- [x] Context and Findings tabs reading and writing `notes/context.md` and `notes/findings.md`
+- [x] Monospaced text editor with autosave (1-second debounce)
+- [x] Rendered Markdown preview, switchable with the editor
+- [x] Create a custom tab through + (creates the file and updates `tabs`)
+- [x] Rename and remove custom tabs
+- [x] Reread files when the app becomes active (edits made in Obsidian)
+- [x] The ← button in the header returns to the library
 
 **Done when:** a note edited in the app looks the same in Obsidian, and an edit made in Obsidian appears in the app when you return to it.
 
