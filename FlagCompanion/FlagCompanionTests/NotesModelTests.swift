@@ -144,3 +144,34 @@ struct NotesFixture {
     notes.saveNow()
     #expect(budget.usage.used == 2)
 }
+
+@MainActor
+@Test func findingsKeepUnsavedTextAndNestedFences() throws {
+    let fixture = try NotesFixture()
+    defer { fixture.cleanUp() }
+    let notes = fixture.makeNotes()
+    notes.select("findings")
+    notes.text = "draft"
+    var command = RecordedCommand(id: "c1", command: "cat test")
+    command.append("first\n```\nlast\n")
+    #expect(notes.appendFinding(command))
+    #expect(!notes.hasUnsavedChanges)
+    #expect(try fixture.fileText("findings") == notes.text)
+    #expect(MarkdownBlocks.parse(notes.text) == [.paragraph("draft"), .code("$ cat test\nfirst\n```\nlast")])
+    notes.select("context")
+    notes.text = "keep this draft"
+    #expect(notes.appendFinding(command))
+    #expect(notes.text == "keep this draft")
+    #expect(notes.hasUnsavedChanges)
+    #expect(try fixture.fileText("findings").contains("draft"))
+}
+
+@Test func findingsLimitDoesNotBreakUTF8WithinTheBuffer() {
+    var command = RecordedCommand(id: "c1", command: "show")
+    let output = String(repeating: "a", count: 32767) + "é"
+    command.append(output)
+    #expect(command.markdown.contains(output))
+    command.append(String(repeating: "b", count: 65536) + "tail")
+    #expect(command.markdown.contains("bytes omitted"))
+    #expect(command.markdown.contains("tail"))
+}

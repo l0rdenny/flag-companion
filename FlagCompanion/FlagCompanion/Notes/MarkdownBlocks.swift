@@ -14,6 +14,7 @@ nonisolated enum MarkdownBlocks {
         var blocks: [MarkdownBlock] = []
         var paragraph: [String] = []
         var code: [String]?
+        var fenceWidth = 3
 
         func flushParagraph() {
             if !paragraph.isEmpty { blocks.append(.paragraph(paragraph.joined(separator: "\n"))) }
@@ -21,12 +22,15 @@ nonisolated enum MarkdownBlocks {
         }
 
         for line in markdown.components(separatedBy: "\n") {
-            if line.hasPrefix("```") {
+            let width = line.prefix { $0 == "`" }.count
+            if width >= fenceWidth {
                 if let open = code {
                     blocks.append(.code(open.joined(separator: "\n")))
                     code = nil
+                    fenceWidth = 3
                 } else {
                     flushParagraph()
+                    fenceWidth = width
                     code = []
                 }
             } else if code != nil {

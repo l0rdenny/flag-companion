@@ -20,6 +20,10 @@ struct TerminalArea: View {
                     NoTerminalsView(workspace: workspace)
                 }
             }
+            if let tab = workspace.selectedTab {
+                Divider()
+                RecordingBar(tab: tab, notes: workspace.notes).id(tab.id)
+            }
         }
     }
 }

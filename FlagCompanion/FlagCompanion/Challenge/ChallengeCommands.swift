@@ -25,6 +25,9 @@ struct ChallengeCommands: Commands {
                     .disabled(workspace == nil)
             }
         }
+        CommandMenu("Terminal") {
+            RecordingButtons(tab: workspace?.selectedTab, notes: workspace?.notes, menu: true)
+        }
         CommandGroup(after: .windowArrangement) {
             // From a challenge window this also closes it; from the library it just shows it.
             Button("Back to Library") {

@@ -361,3 +361,97 @@ private func logLines(of tab: TerminalTab, in folder: URL) async throws -> [LogL
     #expect(!second.recordingOverflow)
     fixture.workspace.requestClose(first)
 }
+
+@MainActor
+@Test func pausedSSHResumesWithAGapAndSelectionIsIndependent() async throws {
+    let folder = try temporaryChallengeFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let fixture = WorkspaceFixture(challengeFolder: folder)
+    fixture.openTabs(2)
+    let tab = fixture.workspace.tabs[0]
+    let terminal = fixture.terminals[0]
+    terminal.prints("\u{1B}]133;C;cmdline_url=ssh%20box\u{07}before\n")
+    terminal.selection = "selected\n🔑"
+    tab.saveSelection()
+    tab.togglePause()
+    #expect(fixture.workspace.tabs[1].canRecord)
+    terminal.selection = "secret"
+    tab.saveSelection()
+    terminal.prints("secret\n")
+    tab.togglePause()
+    terminal.prints("after\n\u{1B}]133;D;0\u{07}")
+    fixture.workspace.closeAllTabs()
+    let events = try await logLines(of: tab, in: folder).map(\.event)
+    #expect(events.map(\.type) == ["session_start", "command_start", "raw_chunk", "evidence",
+        "recording_paused", "recording_resumed", "command_end", "session_end"])
+    #expect(events.contains(.evidence(text: "selected\n🔑")))
+    #expect(!String(describing: events).contains("secret"))
+    #expect(tab.lastCommand?.incomplete == true)
+    #expect(tab.lastCommand?.markdown.contains("before\nafter\n") == true)
+}
+
+@MainActor
+@Test func privateCommandAndDirectoryStayPrivateAcrossResume() async throws {
+    let folder = try temporaryChallengeFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let fixture = WorkspaceFixture(challengeFolder: folder)
+    fixture.openTabs(1)
+    let tab = fixture.workspace.tabs[0]
+    let terminal = fixture.terminals[0]
+    tab.togglePause()
+    terminal.prints("\u{1B}]7;file:///secret\u{07}\u{1B}]133;C;cmdline_url=secret\u{07}secret")
+    tab.togglePause()
+    terminal.prints("secret\u{1B}]133;D;0\u{07}\u{1B}]133;C;cmdline_url=ok\u{07}visible\u{1B}]133;D;0\u{07}")
+    fixture.workspace.requestClose(tab)
+    let events = try await logLines(of: tab, in: folder).map(\.event)
+    #expect(!String(describing: events).contains("secret"))
+    #expect(events.contains(.commandStart(id: "c2", cmd: "ok", cwd: nil)))
+    #expect(tab.lastCommand?.id == "c2")
+}
+
+@MainActor
+@Test func undoTargetsTheHighlightedCommandAfterAnotherCommandCompletes() async throws {
+    let folder = try temporaryChallengeFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let fixture = WorkspaceFixture(challengeFolder: folder)
+    fixture.openTabs(1)
+    let tab = fixture.workspace.tabs[0]
+    let undo = UndoManager()
+    tab.undoManager = undo
+    let terminal = fixture.terminals[0]
+    tab.highlight(input: true)
+    terminal.prints("\u{1B}]133;C;cmdline_url=first\u{07}a\u{1B}]133;D;0\u{07}")
+    for _ in 0..<200 where tab.lastCommand == nil { try await Task.sleep(for: .milliseconds(5)) }
+    undo.beginUndoGrouping()
+    tab.highlight(input: false)
+    undo.endUndoGrouping()
+    terminal.prints("\u{1B}]133;C;cmdline_url=second\u{07}b\u{1B}]133;D;0\u{07}")
+    for _ in 0..<200 where tab.lastCommand?.id != "c2" { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(tab.lastCommand?.id == "c2")
+    undo.undo()
+    fixture.workspace.requestClose(tab)
+    let events = try await logLines(of: tab, in: folder).map(\.event)
+    #expect(events.contains(.highlight(target: "c1", part: .output)))
+    #expect(events.contains(.unhighlight(target: "c1", part: .output)))
+    #expect(tab.marks.isEmpty)
+}
+
+@MainActor
+@Test func sendToFindingsLogsOnlySuccessfulWrites() async throws {
+    let folder = try temporaryChallengeFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let fixture = WorkspaceFixture(challengeFolder: folder)
+    fixture.openTabs(1)
+    let tab = fixture.workspace.tabs[0]
+    fixture.terminals[0].prints("\u{1B}]133;C;cmdline_url=test\u{07}out\n\u{1B}]133;D;0\u{07}")
+    for _ in 0..<200 where tab.lastCommand == nil { try await Task.sleep(for: .milliseconds(5)) }
+    tab.sendToFindings(nil)
+    let notesFixture = try NotesFixture()
+    defer { notesFixture.cleanUp() }
+    let notes = notesFixture.makeNotes()
+    tab.sendToFindings(notes)
+    fixture.workspace.requestClose(tab)
+    let events = try await logLines(of: tab, in: folder).map(\.event)
+    #expect(events.filter { $0.type == "sent_to_notes" } == [.sentToNotes(target: "c1", file: "findings.md")])
+    #expect(try notesFixture.fileText("findings").contains("$ test\nout\n"))
+}
