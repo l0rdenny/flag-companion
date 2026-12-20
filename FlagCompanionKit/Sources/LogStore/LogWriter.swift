@@ -25,7 +25,10 @@ import Foundation
 public actor LogWriter {
     private let queue = DispatchSerialQueue(label: "LogStore.LogWriter")
     private var descriptor: Int32
+    private var gapOpen = false
+    private var lostOutput = false
     private var lastSeq = 0
+    private let budget: StorageBudget?
     /// Lines were written since the last `fsync`, and one is scheduled.
     private var syncPending = false
     private let now: @Sendable () -> Date
@@ -43,18 +46,19 @@ public actor LogWriter {
     /// which may end in a line a crash cut short (see `LogFiles`). `now` and
     /// `timeZone` give the time written in `ts`; tests replace them.
     public init(
-        url: URL, now: @escaping @Sendable () -> Date = { Date() }, timeZone: TimeZone = .current
+        url: URL, budget: StorageBudget? = nil, now: @escaping @Sendable () -> Date = { Date() }, timeZone: TimeZone = .current
     ) throws(LogWriterError) {
-        try self.init(url: url, now: now, timeZone: timeZone, syncInterval: .seconds(1), sync: Darwin.fsync)
+        try self.init(url: url, budget: budget, now: now, timeZone: timeZone, syncInterval: .seconds(1), sync: Darwin.fsync)
     }
 
     /// Tests shorten `syncInterval` and count the calls to `sync`.
     init(
-        url: URL, now: @escaping @Sendable () -> Date, timeZone: TimeZone, syncInterval: Duration,
+        url: URL, budget: StorageBudget? = nil, now: @escaping @Sendable () -> Date, timeZone: TimeZone, syncInterval: Duration,
         sync: @escaping @Sendable (Int32) -> Int32
     ) throws(LogWriterError) {
         let descriptor = open(url.path, O_WRONLY | O_APPEND | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
         guard descriptor >= 0 else { throw .open(errno: errno) }
+        self.budget = budget
         self.descriptor = descriptor
         self.now = now
         self.timeZone = timeZone
@@ -69,10 +73,54 @@ public actor LogWriter {
     public func append(_ event: LogEvent, at time: Date? = nil) throws(LogWriterError) -> LogLine {
         guard descriptor >= 0 else { throw .closed }
         let line = LogLine(seq: lastSeq + 1, time: time ?? now(), event: event)
-        try writeAll(Array((line.encoded(in: timeZone) + "\n").utf8))
+        let bytes = Array((line.encoded(in: timeZone) + "\n").utf8)
+        if let budget {
+            try budget.write(bytes.count, output: event.containsOutput) { () throws(LogWriterError) in
+                try writeAll(bytes)
+            }
+        } else {
+            try writeAll(bytes)
+        }
         lastSeq = line.seq
         scheduleSync()
         return line
+    }
+
+    /// Keep a visible gap in the log when a block would consume reserved space.
+    /// A later expansion can resume the same command, but cannot undo the gap.
+    /// Returns what made it to disk, or nil for a coalesced omission.
+    @discardableResult
+    public func record(_ event: LogEvent, at time: Date? = nil) throws(LogWriterError) -> LogEvent? {
+        if case .commandStart = event { lostOutput = false }
+        if case .commandEnd(let id, let code, let text, let truncated, let count, let ms) = event {
+            let end = LogEvent.commandEnd(id: id, exit: code, output: text,
+                truncated: truncated || lostOutput, bytes: count, durationMs: ms)
+            let written: LogLine
+            do {
+                written = try append(end, at: time)
+            } catch LogWriterError.budgetExceeded where !text.isEmpty {
+                written = try append(.commandEnd(id: id, exit: code, output: "", truncated: true,
+                    bytes: count, durationMs: ms), at: time)
+            }
+            gapOpen = false
+            return written.event
+        }
+        return try recordBlock(event, at: time)
+    }
+
+    private func recordBlock(_ event: LogEvent, at time: Date?) throws(LogWriterError) -> LogEvent? {
+        do {
+            try append(event, at: time)
+            gapOpen = false
+            return event
+        } catch LogWriterError.budgetExceeded {
+            guard case .rawChunk(let id, _) = event else { throw .budgetExceeded }
+            if id != nil { lostOutput = true }
+            guard !gapOpen else { return nil }
+            let gap = try append(.outputOmitted(id: id), at: time)
+            gapOpen = true
+            return gap.event
+        }
     }
 
     /// Writes to disk what is still pending, then closes the file. Later
@@ -128,5 +176,6 @@ public actor LogWriter {
 public enum LogWriterError: Error, Equatable {
     case open(errno: Int32)
     case write(errno: Int32)
+    case budgetExceeded
     case closed
 }

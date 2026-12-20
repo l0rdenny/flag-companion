@@ -1,12 +1,13 @@
 import ChallengeLibrary
 import Foundation
+import LogStore
 import Testing
 
 @testable import FlagCompanion
 
 /// A library in a new temporary root with one challenge, deleted by `cleanUp()`.
 @MainActor
-private struct NotesFixture {
+struct NotesFixture {
     let root: URL
     let library: LibraryModel
     let challenge: LibraryChallenge
@@ -118,4 +119,28 @@ private struct NotesFixture {
 
 @Test func unclosedCodeFenceStillShowsCode() {
     #expect(MarkdownBlocks.parse("```\nnc host 1337") == [.code("nc host 1337")])
+}
+
+@MainActor
+@Test func noteRemainsInEditorUntilExpansionAndLimitSurvivesReload() throws {
+    let f = try NotesFixture()
+    defer { f.cleanUp() }
+    let folder = f.challenge.folder
+    let other = try LibraryFolders.createChallenge(
+        Challenge(name: "other", category: "misc", createdAt: .now), in: f.library.scan.ctfs[0])
+    let budget = StorageBudget(folder: folder, limit: 4)
+    let notes = NotesModel(challengeFolder: folder, library: f.library, budget: budget)
+    notes.text = "hello"
+    notes.select("findings")
+    #expect(notes.hasUnsavedChanges && notes.selectedTab == "context")
+    let workspace = ChallengeWorkspace(challengeFolder: folder, budget: budget, shellIntegration: nil)
+    workspace.expandStorage(using: f.library)
+    notes.saveNow()
+    #expect(try f.fileText("context") == "hello")
+    f.library.reload()
+    #expect(f.library.challenge(at: folder)?.metadata.storageLimitBytes == 4 + StorageBudget.defaultLimit)
+    #expect(f.library.challenge(at: other.folder)?.metadata.storageLimitBytes == nil)
+    notes.text = "é"
+    notes.saveNow()
+    #expect(budget.usage.used == 2)
 }

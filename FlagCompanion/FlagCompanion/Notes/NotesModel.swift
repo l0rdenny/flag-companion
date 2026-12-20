@@ -1,5 +1,6 @@
 import ChallengeLibrary
 import Foundation
+import LogStore
 import Observation
 import os
 
@@ -22,15 +23,17 @@ final class NotesModel {
         didSet { scheduleSave() }
     }
 
+    @ObservationIgnored private let budget: StorageBudget?
     @ObservationIgnored private let library: LibraryModel
     @ObservationIgnored private let saveDelay: Duration
     @ObservationIgnored private var savedText = ""
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
     private let logger = Logger(subsystem: "FlagCompanion", category: "Notes")
 
-    init(challengeFolder: URL, library: LibraryModel, saveDelay: Duration = .seconds(1)) {
+    init(challengeFolder: URL, library: LibraryModel, budget: StorageBudget? = nil, saveDelay: Duration = .seconds(1)) {
         self.challengeFolder = challengeFolder
         self.library = library
+        self.budget = budget
         self.saveDelay = saveDelay
     }
 
@@ -46,6 +49,7 @@ final class NotesModel {
     func select(_ tab: String) {
         guard tab != selectedTab else { return }
         saveNow()
+        guard !hasUnsavedChanges else { return }
         selectedTab = tab
         load()
     }
@@ -75,7 +79,13 @@ final class NotesModel {
         pendingSave = nil
         guard hasUnsavedChanges, let challenge else { return }
         do {
-            try ChallengeNotes.write(text, tab: selectedTab, of: challenge)
+            let save = { try ChallengeNotes.write(self.text, tab: self.selectedTab, of: challenge) }
+            if let budget {
+                let file = challengeFolder.appending(path: "notes/\(selectedTab).md")
+                try budget.replaceNote(at: file, bytes: text.utf8.count, save: save)
+            } else {
+                try save()
+            }
             savedText = text
         } catch {
             report(error)
@@ -127,10 +137,11 @@ extension NotesModel {
     /// updates, and opens the tab the change returns.
     private func changeTabs(_ change: (inout LibraryChallenge) throws -> String) {
         saveNow()
-        guard var changed = challenge else { return }
+        guard !hasUnsavedChanges, var changed = challenge else { return }
         do {
             let tabToOpen = try change(&changed)
             library.reload()
+            budget?.refresh()
             selectedTab = tabToOpen
             load()
         } catch {
@@ -142,6 +153,8 @@ extension NotesModel {
 /// Turns an error from a notes action into a sentence for an alert.
 nonisolated func notesFailureMessage(for error: Error) -> String {
     switch error {
+    case LogWriterError.budgetExceeded:
+        return "Your changes are still in the editor. Expand storage before closing this window."
     case NotesError.tabAlreadyExists(let tab, _):
         return "A tab named “\(tab)” already exists."
     case NotesError.notACustomTab:

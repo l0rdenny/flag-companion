@@ -37,6 +37,27 @@ final class TerminalTab: Identifiable {
 @Observable
 final class ChallengeWorkspace {
     let challengeFolder: URL
+    let budget: StorageBudget
+    let notes: NotesModel?
+    var recordingFailed = false
+    var storageError: String?
+
+    func expandStorage(using library: LibraryModel) {
+        guard var challenge = library.challenge(at: challengeFolder) else { return }
+        let usage = budget.usage
+        let base = usage.limit
+        guard base <= Int.max - StorageBudget.defaultLimit else { return }
+        let expanded = base + StorageBudget.defaultLimit
+        challenge.metadata.storageLimitBytes = expanded
+        do {
+            try LibraryFolders.save(challenge)
+            budget.expand(to: expanded)
+            library.reload()
+        } catch {
+            storageError = libraryFailureMessage(for: error)
+        }
+    }
+
     private(set) var tabs: [TerminalTab] = []
     var selectedTabID: TerminalTab.ID?
     /// Set when the user goes back to the library; the window then closes itself.
@@ -52,6 +73,8 @@ final class ChallengeWorkspace {
 
     init(
         challengeFolder: URL,
+        budget: StorageBudget? = nil,
+        notes: NotesModel? = nil,
         shell: String = UserShell.path(),
         shellIntegration: URL? = InstalledShellIntegration.folder,
         makeTerminal: @escaping @MainActor () -> any TerminalEmulating = { SwiftTermTerminal() },
@@ -59,6 +82,8 @@ final class ChallengeWorkspace {
             .ask
     ) {
         self.challengeFolder = challengeFolder
+        self.notes = notes
+        self.budget = budget ?? StorageBudget(folder: challengeFolder)
         self.nextTabNumber = LogFiles.nextTerminalNumber(
             in: challengeFolder.appending(path: ChallengeSubfolder.logs.rawValue, directoryHint: .isDirectory))
         self.shell = shell
@@ -143,7 +168,7 @@ final class ChallengeWorkspace {
         SessionStart(
             term: "t\(tab.number)", tabName: tab.name, shell: shell,
             cwd: (filesFolder.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath,
-            host: Self.hostName, appVersion: Self.appVersion, integration: shellIntegration != nil)
+            host: Self.hostName, appVersion: Self.appVersion, integration: shellIntegration != nil && URL(filePath: shell).lastPathComponent == "zsh")
     }
 
     /// The Mac's network name, such as `MacBook-Pro-67`, the same one zsh
