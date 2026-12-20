@@ -56,6 +56,9 @@ public struct LogLine: Equatable, Sendable {
             object.add("truncated", truncated)
             object.add("bytes", bytes)
             object.add("duration_ms", durationMs)
+        case .outputOmitted(let id):
+            if let id { object.add("id", id) }
+            object.add("reason", "storage_limit")
         case .rawChunk(let id, let output):
             if let id { object.add("id", id) }
             object.add("output", output)
@@ -63,6 +66,8 @@ public struct LogLine: Equatable, Sendable {
             object.add("id", id)
             object.add("cmd", cmd)
             object.add("reason", reason)
+        case .evidence(let text):
+            object.add("text", text)
         case .highlight(let target, let part), .unhighlight(let target, let part):
             object.add("target", target)
             object.add("part", part)
@@ -113,6 +118,7 @@ private struct Fields: Decodable {
     var id: String?
     var cmd: String?
     var exit: Int?
+    var text: String?
     var output: String?
     var truncated: Bool?
     var bytes: Int?
@@ -151,11 +157,13 @@ private struct Fields: Decodable {
                 id: try require(\.id, "id"), exit: exit, output: try require(\.output, "output"),
                 truncated: try require(\.truncated, "truncated"), bytes: try require(\.bytes, "bytes"),
                 durationMs: try require(\.duration_ms, "duration_ms"))
+        case "output_omitted": .outputOmitted(id: id)
         case "raw_chunk":
             .rawChunk(id: id, output: try require(\.output, "output"))
         case "untracked":
             .untracked(
                 id: try require(\.id, "id"), cmd: try require(\.cmd, "cmd"), reason: try reason(UntrackedReason.self))
+        case "evidence": .evidence(text: try require(\.text, "text"))
         case "highlight":
             .highlight(target: try require(\.target, "target"), part: try require(\.part, "part"))
         case "unhighlight":

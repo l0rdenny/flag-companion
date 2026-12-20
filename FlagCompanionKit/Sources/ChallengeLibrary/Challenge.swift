@@ -16,6 +16,8 @@ public struct Challenge: Codable, Equatable, Sendable {
     public var solvedAt: Date?
     public var tabs: [String]
     public var encryptedLogs: Bool
+    /// A per-challenge override. Older libraries inherit the default.
+    public var storageLimitBytes: Int?
 
     /// The note tabs a new challenge starts with, in display order.
     public static let defaultTabs = ["context", "findings", "prints"]
@@ -50,6 +52,7 @@ public struct Challenge: Codable, Equatable, Sendable {
         case createdAt = "created_at"
         case solvedAt = "solved_at"
         case tabs
+        case storageLimitBytes = "storage_limit_bytes"
         case encryptedLogs = "encrypted_logs"
     }
 }
