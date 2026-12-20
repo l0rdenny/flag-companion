@@ -1,6 +1,22 @@
 # Flag Companion — v0.1 Specification
 
-*Last updated: 2026-10-17*
+*Last updated: 2026-12-20*
+
+## Implementation status
+
+This document describes the v0.1 target. The [backlog](#v01-backlog) tracks individual tasks. This snapshot includes local E7 and E10 changes after `c4e5e7b`. Full release acceptance remains pending.
+
+| Status | Epics | Evidence or remaining work |
+| --- | --- | --- |
+| Implemented | E0, E2, E5, E6, E8 | Project foundation, library, parser, JSONL recording and Markdown notes |
+| Experiment documented | E1 | [PTY relay](../spikes/pty-relay/NOTES.md) covers zsh, vim, resize and process exit. Some learning exercises remain unverified. |
+| Partial | E3, E4, E11, E12 | Root selection, tabbed terminals, several shortcuts and permission tests exist. Setup, appearance controls, remaining commands and the privacy audit are open. |
+| Acceptance checks passed | E7 | Alternate-screen gaps, interactive SSH, timed SSH flush and sanitized JSONL replay verified. Alias comparison remains open. |
+| Implemented, partial manual acceptance | E10 | Highlights, undo, Findings persistence, local pause and live SSH evidence verified. Check remaining shortcuts and Findings feedback. |
+| Pending in the app | E9 | Screenshot management |
+| Release pending | E13 | Three real challenges, fixes and release materials |
+
+The [Linux tab experiment](adr/0002-linux-tab-apple-container.md) validated a container per challenge. The architecture is accepted. Implementation and release timing remain open.
 
 ## Overview
 
@@ -89,6 +105,7 @@ A challenge window has two columns: the terminal on the left, larger, and notes 
 | --- | --- | --- | --- |
 | Highlight input | Marks the command of the last event as important | Margin marker on the command line and a "Highlighted: `xxd enc`" notice | ⌃⌘I |
 | Highlight output | Marks the output of the last event as important | Margin marker on the output block | ⌃⌘O |
+| Save selection as evidence | Saves selected terminal text independently of command completion | Selection saved notice | ⌃⌘E |
 | Pause / resume | Stops recording events without closing the terminal | Tab dot turns gray and the bar shows "Recording paused" | ⌃⌘P |
 | Send to Findings | Copies the event's command and output to `findings.md` as a code block | Findings tab flashes once | ⌃⌘A |
 
@@ -120,10 +137,10 @@ On first launch, a five-step assistant prepares the app for recording. Every cho
 
 1. **Welcome.** Explains in three lines what the app does and what it records: confirmed commands and their output. States clearly that keystrokes are never recorded.
 2. **Root folder.** The user picks or creates the folder where CTFs live (suggestion: `~/CTFs`). It can live inside an Obsidian vault. The app creates the folder with permission `0700`.
-3. **Shell.** The app detects the default shell (`$SHELL`). In v0.1, structured recording only works with zsh; with another shell, it warns that recording will be raw. The app **does not edit** the user's `~/.zshrc` (see "Terminal capture").
+3. **Shell.** The app reads the login shell from the user database, falling back to `/bin/zsh`. In v0.1, structured recording only works with zsh; with another shell, it warns that recording will be raw. The app **does not edit** the user's `~/.zshrc` (see "Terminal capture").
 4. **Recording policy.**
     - Record output: yes (default) or commands only.
-    - Output limit per command: 64 KB (default), keeping the start and the end with a note in the log.
+    - Show the default [challenge storage budget](#challenge-storage-budget). Creating a challenge requires no storage decision.
     - Start new terminals recording: yes (default) or paused.
 5. **Summary.** Shows the choices and a button to create the first CTF.
 
@@ -180,21 +197,40 @@ The disk is the source of truth: the library is just a reading of the folders in
 - Edits made outside the app are accepted. In v0.1 the app rereads files when it becomes active; in v0.2 it watches for changes with FSEvents.
 - Folders are created with `0700` and files with `0600`.
 
+## Challenge storage budget
+
+Each challenge starts with a provisional 250 MiB shared by its terminal tabs. The storage menu adds 250 MiB per click. The override is saved as `storage_limit_bytes` in `challenge.json`. Missing values use the default. Space is allocated only as files grow.
+
+| Directory | Counts toward the allowance |
+| --- | --- |
+| `logs/`, `notes/`, `prints/` and future `history/` | Yes, including saved revisions |
+| `files/` | No. Working files such as disk images can be much larger than the investigation record. |
+
+The app can limit its own writes. External edits can push usage above the allowance, so usage must be reconciled when a challenge reopens or the app becomes active. A file in `files/` counts only if a copy enters managed storage, such as a revision in `history/`.
+
+**Provisional thresholds.** Warn at 80%. Output that would cross 95% is skipped, leaving room for notes and log metadata up to 100%. The budget counts encoded JSONL bytes including newlines and net changes in note size. An expansion permits future writes without restoring discarded output. A note that fails to save remains in the editor. Expand before closing the window.
+
+**Future preview.** A compact 64 KiB preview may collapse the middle of saved output. The timeline must distinguish collapsed text from actual gaps.
+
 ## Terminal capture
 
 The app reads the same byte stream it draws on screen and splits it into events using invisible markers emitted by the shell. Without those markers, it only sees plain text.
 
 **1. Pseudo-terminal (PTY)**
 
-Each tab creates a PTY pair (`openpty`/`forkpty`) and starts zsh on the slave side. The app keeps the master side: it writes what the user types into it and reads everything the shell and programs print. SwiftTerm already does this with `LocalProcess`; the recommendation is to use it in the app, but to write a minimal PTY of our own in the learning spike (see backlog, E1).
+Each tab uses SwiftTerm’s `LocalProcessTerminalView` through `TerminalEmulating`. SwiftTerm manages the PTY and launches the login shell in `files/`. The [C relay](../spikes/pty-relay/main.c) demonstrates the same mechanism independently.
 
 **2. Splitting the stream**
 
-Every chunk of bytes read from the PTY goes to two places: the SwiftTerm emulator, which draws the screen, and the `SessionParser`, which looks for markers and builds events. The parser never blocks the screen: it runs off the main thread and writes through a queue.
+SwiftTerm draws each PTY read and sends a copy to [TerminalOutput](../FlagCompanionKit/Sources/TerminalKit/TerminalOutput.swift). A single detached task consumes the feed, parses markers, cleans output and awaits each log write in order. Timestamps are taken at delivery to the recording feed. At most one timer tick can wait in the queue.
+
+**Overload policy (provisional).** Each tab allows up to 4 MiB or 4,096 pending data packets, including the packet being processed. These bounds cover queued PTY payloads only. SwiftTerm, parser state, object overhead and encoded JSON use additional memory.
+
+If the next packet would exceed either bound, the feed closes. The recorder drains the accepted prefix, marks any unfinished command truncated with an unknown exit status and writes `session_end` with reason `recording_overflow` if space permits. The tab displays **Recording stopped**. The shell and other tabs keep running. Open a new tab to resume capture. Continuing across a missing marker could misclassify typed text as output. Expanding disk storage cannot repair that loss.
 
 **3. Shell integration without touching `~/.zshrc`**
 
-The app starts zsh with the `ZDOTDIR` variable pointing to its own folder in `~/Library/Application Support/FlagCompanion/zsh/`. That folder holds only a `.zshenv`, the first startup file zsh reads. It sets `ZDOTDIR` back to the user's value (`$HOME` when they had none), loads the user's `.zshenv` and registers the hooks. zsh reads `ZDOTDIR` again before each startup file, so it then loads the user's `.zprofile`, `.zshrc` and `.zlogin` from the usual place. The user keeps their prompt, aliases, plugins, `PATH` and history, and none of their files are changed.
+The app starts zsh with the `ZDOTDIR` variable pointing to its own folder in `~/Library/Application Support/FlagCompanion/zsh/`. That folder holds `.zshenv` and `hooks.zsh`. The app’s `.zshenv` sets `ZDOTDIR` back to the user's value (`$HOME` when they had none), loads the user's `.zshenv` and registers the hooks. zsh reads `ZDOTDIR` again before each startup file, so it then loads the user's `.zprofile`, `.zshrc` and `.zlogin` from the usual place. The user keeps their prompt, aliases, plugins, `PATH` and history, and none of their files are changed.
 
 A `.zshrc` in the app's folder that loads `~/.zshrc` is not enough: zsh would read every startup file from the app's folder, so `~/.zprofile` (where Homebrew usually sets `PATH`) and `~/.zlogin` would never load, and macOS would point `HISTFILE` at the app's folder (validated in the E5 spike, `spikes/zsh-markers/`).
 
@@ -210,61 +246,7 @@ The hooks emit OSC (Operating System Command) sequences, which the terminal does
 
 The command text uses the `cmdline_url` extension of `OSC 133;C` from kitty's shell integration instead of an OSC number of the app's own. There is no registry of OSC numbers, and the `7770` first sketched here turned out to be used by the termprompt project. Keeping the text inside `C` also means one marker says both what the command is and that its output starts. URL escaping (rather than kitty's other form, `cmdline=` with `printf %q`) is decoded in Swift with `removingPercentEncoding`, and the escaped text never contains ESC, BEL or `;`.
 
-The app's `.zshenv`:
-
-```zsh
-ZDOTDIR="${FC_USER_ZDOTDIR:-$HOME}"
-[[ -f "$ZDOTDIR/.zshenv" ]] && source "$ZDOTDIR/.zshenv"
-[[ -o interactive ]] && source "<app folder>/zsh/hooks.zsh"
-```
-
-`FC_USER_ZDOTDIR` is set by the app to the user's own `ZDOTDIR` when they had one.
-
-The hooks, validated in the E5 spike:
-
-```zsh
-_fc_status() {
-  local ec=$?
-  printf '\e]133;D;%s\a' "$ec"
-  # Keep _fc_status first, to read $? before any other hook, and _fc_prompt
-  # last, to run after any theme has rebuilt PS1.
-  precmd_functions=(_fc_status ${precmd_functions:#_fc_(status|prompt)} _fc_prompt)
-}
-_fc_prompt() {
-  printf '\e]7;file://%s%s\a' "$HOST" "$PWD"
-  printf '\e]133;A\a'
-  [[ $PS1 == *$'\e]133;B'* ]] || PS1="$PS1%{"$'\e]133;B\a'"%}"
-}
-# Byte -> %XX table, built once, so encoding a long command takes
-# milliseconds instead of one printf per character.
-typeset -gA _fc_hex
-() {
-  emulate -L zsh
-  setopt no_multibyte
-  local -i b
-  local hex
-  for (( b = 1; b < 256; b++ )); do
-    printf -v hex '%%%02X' $b
-    _fc_hex[${(#)b}]=$hex
-  done
-}
-# URL-escapes $1 into REPLY, byte by byte, so the command can never
-# contain ESC, BEL or ";" and end the OSC early.
-_fc_urlencode() {
-  emulate -L zsh
-  setopt no_multibyte extended_glob
-  REPLY=${1//(#m)[^A-Za-z0-9._~\/-]/$_fc_hex[$MATCH]}
-}
-_fc_preexec() {
-  local REPLY
-  _fc_urlencode "$1"
-  printf '\e]133;C;cmdline_url=%s\a' "$REPLY"
-}
-autoload -Uz add-zsh-hook
-add-zsh-hook precmd _fc_status
-add-zsh-hook precmd _fc_prompt
-add-zsh-hook preexec _fc_preexec
-```
+[ShellIntegration.swift](../FlagCompanionKit/Sources/TerminalKit/ShellIntegration.swift) contains both installed scripts. [ShellLaunch.swift](../FlagCompanionKit/Sources/TerminalKit/ShellLaunch.swift) passes the original `ZDOTDIR` in `FC_USER_ZDOTDIR` when available and only enables the hooks for zsh.
 
 The hooks are registered in `.zshenv`, before the user's `.zshrc`, so the user's own hooks run after them. `precmd` is split in two for that reason: `_fc_status` moves itself to the front, and `_fc_prompt` moves itself to the end so it can add `B` back after a theme that rebuilds `PS1` before every prompt. zsh restores `$?` before each `precmd` function, so `D` reads the real exit code wherever `_fc_status` runs. Powerlevel10k also reorders `precmd_functions` before every prompt and keeps its own hook last, so with it `B` never appears; Oh My Zsh can repeat `B` when it redraws the prompt. The parser does not depend on `B` (tested with the default prompt, Oh My Zsh and Powerlevel10k, see `spikes/zsh-markers/NOTES.md`).
 
@@ -275,35 +257,42 @@ The hooks are registered in `.zshenv`, before the user's `.zshrc`, so the user's
 - `running` → accumulates output → receives `D` → writes `command_end` → `idle`
 - A `D` with no open command is ignored. This happens before the first prompt and after every empty Enter, which runs `precmd` without `preexec` and repeats the previous exit code.
 - Bytes between `A` and `C` (the prompt and the line editor's echo of what the user types) are discarded.
-- Output without a preceding `C` (for example, background job messages) becomes a `raw_chunk`.
-- A command still open when the shell exits (`exit` gets `C` but never `D`) is closed by `session_end`.
+- Output in `idle` becomes a `raw_chunk` without a command ID. Output in `prompt` is discarded.
+- If the shell exits or another prompt or command starts before `D`, the parser emits `command_end` with `exit: null`. On shell exit, `session_end` follows the final parser event.
 
-**5. Output handling**
+**5. Output handling (current implementation)**
 
 - ANSI color and cursor sequences are removed before writing; the log stores clean text.
 - `\r` overwriting the same line (progress bars) keeps only the final version of the line.
 - zsh's `PROMPT_SP` (a `%`, a line of spaces and `\r \r`, printed after every command) arrives before `D`, so it lands in the output. After the two rules above it leaves a line of spaces, which is trimmed from the end.
-- Output above the limit (64 KB by default) is truncated, with `truncated: true` and the total byte count. The log keeps the first half of the limit and the last half, joined by `[... N bytes omitted ...]`: results often come at the end (a password found by `hydra`) and headers at the start. The end is kept in a ring buffer while the command runs, so memory stays within the limit even under `yes`, and it begins at its first full line, so a cut ANSI sequence or letter is not logged.
+- The app uses streaming mode. The parser’s bounded mode remains available to callers that need a 64 KiB summary. In streaming mode the translator counts raw command bytes and emits cleaned blocks with the command ID. Only the remaining text goes into `command_end.output`.
+- After 16 KiB or 30 seconds of pending command output, flush at a line boundary when possible. Partial UTF-8 scalars and short unfinished control sequences wait for more bytes. Carriage-return redraws that span persisted blocks cannot rewrite previous lines.
 
-**6. Full-screen programs**
+**6. Full-screen programs (E7)**
 
-While a command runs, if the switch to the alternate screen appears (`ESC[?1049h`, `?1047h` or `?47h`), the parser marks the command as untracked and discards output until the switch back (`ESC[?1049l`). The log receives an `untracked` event with the command, and the interface shows the gap as "not tracked, fill in if relevant".
+While a command runs, if the switch to the alternate screen appears (`ESC[?1049h`, `?1047h` or `?47h`), the parser marks the command as untracked and discards output until a reset (`ESC[?1049l`, `ESC[?1047l` or `ESC[?47l`). The tab shows **Not tracked**. Each transition into the alternate screen emits one `untracked` for the active command. Without a command ID the tab still indicates the gap and output is suppressed, but the current format cannot label it in the file.
 
-**7. `ssh` and raw recording**
+The parser ignores shell markers inside the alternate screen. Pending text is flushed before the gap. Normal output on both sides keeps the same command ID. The log stores the time of entry and the whole command duration, without an exact gap duration or byte offset. If the stream ends before reset, the parser clears the indicator and closes the command with an unknown exit code.
 
-Inside `ssh`, the remote shell is running, and it emits no markers. From the parser's point of view, `ssh` is a single long command: everything becomes its output. So that a long session is not lost if the app crashes, the output of a command running longer than 30 seconds or larger than 16 KB is written as periodic `raw_chunk` events, and `command_end` closes the block. In v0.2, the app offers to copy the integration script to the remote host.
+**7. `ssh` and raw recording (E7 target)**
 
-**8. What is never recorded**
+The local recorder treats SSH like any other command. There is no process detection. Output shares the challenge allowance. A crash can lose the current unflushed block.
 
-Keystrokes. The command text comes from `preexec`, which only receives the line confirmed with Enter. `sudo` and `ssh` passwords are not echoed, so they do not appear in the output either.
+When the remote shell emits no markers, the local shell reports one command. Echoed remote text can appear in the output. The app cannot reliably identify individual remote commands or their exit codes from that text. Remote shell integration remains planned for v0.2.
 
-**9. Pausing**
+A remote application can emit shell markers of its own. The current parser cannot establish their origin. Verify this case before claiming reliable remote command attribution.
 
-While paused, the parser keeps following the markers (so it does not lose track of state), but writes nothing other than `recording_paused` and `recording_resumed`.
+**8. Capture boundary**
+
+The recorder receives PTY output only. With markers, `preexec` supplies the confirmed command and the parser drops prompt echo. Without markers, echoed input can appear in raw output. E12 must verify the password prompt case and document the limits of this guarantee.
+
+**9. Pausing (E10)**
+
+Each tab queues pause and resume alongside PTY data. The parser tracks shell and screen state while paused. The recorder flushes the public prefix before pausing and excludes private output, commands and directories. A command begun during pause remains private until its end. A marker split across resume finishes privately. A previously public command spanning pause is marked truncated. If it ends during pause, the recorder closes its public prefix with unknown exit status at resume or session close. Terminal scrollback and shell history remain available. Pausing clears pending highlight undo operations for that tab.
 
 ## Log format
 
-Each terminal writes an append-only JSON Lines file: one event per line, never rewritten. If the app crashes, at most the last incomplete line is lost.
+Each terminal writes an append-only JSON Lines file: one event per line, never rewritten. The reader tolerates a torn final line. The crash test covers completed appends in a helper process. Output still buffered by the parser or translator can be lost.
 
 **Fields common to every event**
 
@@ -316,19 +305,23 @@ Each terminal writes an append-only JSON Lines file: one event per line, never r
 
 **Event types**
 
+The app currently emits `session_start`, `command_start`, `command_end`, `raw_chunk` with or without an ID, `output_omitted`, `untracked` and `session_end`. E10 also produces the user actions listed below. The example below illustrates the target format.
+
 | `type` | Own fields | When |
 | --- | --- | --- |
 | `session_start` | `term`, `tab_name`, `shell`, `cwd`, `host`, `app_version`, `integration` (`true`/`false`) | Terminal opened |
 | `command_start` | `id`, `cmd`, `cwd` | Marker C received |
-| `command_end` | `id`, `exit`, `output`, `truncated`, `bytes`, `duration_ms` | Marker D received |
+| `command_end` | `id`, `exit`, `output`, `truncated`, `bytes`, `duration_ms` | Marker D received or command closed with unknown exit status |
 | `raw_chunk` | `id` (optional), `output` | Output without markers, or partial block of a long command |
+| `output_omitted` | `id` (optional), `reason` (`storage_limit`) | First skipped block in a run, if metadata fits |
 | `untracked` | `id`, `cmd`, `reason` (`alternate_screen`) | Full-screen program detected |
+| `evidence` | `text` (selected text, up to 1 MiB) | Save Selection, including during SSH |
 | `highlight` | `target` (command id), `part` (`input`/`output`) | Highlight button |
 | `unhighlight` | `target`, `part` | Undo highlight |
 | `sent_to_notes` | `target`, `file` | Send to Findings button |
 | `recording_paused` | — | Pause |
 | `recording_resumed` | — | Resume |
-| `session_end` | `reason` (`closed`, `shell_exited`) | Terminal closed |
+| `session_end` | `reason` (`closed`, `shell_exited`, `recording_overflow`) | Recording ended |
 
 **Example: excerpt from the `enc` challenge**
 
@@ -353,7 +346,7 @@ Each terminal writes an append-only JSON Lines file: one event per line, never r
 
 ## Security and privacy
 
-A security tool that leaks secrets into its own log would be the worst possible defect. v0.1 guarantees no keystroke recording, restricted permissions and pausing; v0.2 adds optional log encryption, with notes always left open.
+See [current recording behavior](../README.md#what-flag-companion-records). The following table describes release targets. The security audit is pending in E12.
 
 **Threats and mitigations**
 
@@ -362,7 +355,7 @@ A security tool that leaks secrets into its own log would be the worst possible 
 | A password typed into `sudo` or `ssh` ending up in the log | Never record keystrokes; the command comes from `preexec` and the password is not echoed | v0.1 |
 | A token or password inside the command itself (`curl -H "Authorization: ..."`) | Pause recording button | v0.1 |
 | Same case, when the user forgets to pause | Optional pattern-based redaction (`Authorization` headers, `AKIA...` keys, `password=`) and a "delete event" command | v0.2 |
-| Another user or process on the Mac reading the logs | Folders `0700`, files `0600` | v0.1 |
+| Other unprivileged accounts reading the logs | Folders `0700`, files `0600` | v0.1 |
 | Folder shared, sent to someone or pushed to GitHub by mistake | Optional log encryption | v0.2 |
 | Lost or stolen Mac | FileVault (outside the app's scope) | — |
 
@@ -382,16 +375,16 @@ Encryption does not replace not recording: a sealed secret is still inside the f
 
 ## Technical stack and distribution
 
-Swift app for macOS 27, without sandbox, distributed through GitHub under the MIT license. Session logic lives in separate, testable Swift packages that do not depend on the interface.
+Swift app for macOS 27, without sandbox, distributed through GitHub under the MIT license. One local Swift package contains four modules. Only TerminalKit depends on SwiftTerm and AppKit.
 
 | Layer | Choice | Notes |
 | --- | --- | --- |
 | Language | Swift 6 | Strict concurrency from the start |
 | Concurrency | `MainActor` as default isolation in the app target | Packages declare their isolation explicitly |
 | Interface | SwiftUI, with AppKit where needed | The terminal is bridged through `NSViewRepresentable` |
-| Terminal | [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) | Emulator and `LocalProcess`; confirm MIT license and macOS 27 compatibility |
-| Processes | `forkpty` / `posix_spawn` | Own spike in E1; through SwiftTerm in the app |
-| Persistence | Files (`FileManager`, `FileHandle`) + `Codable` | No database: the disk is the source of truth |
+| Terminal | [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) | 1.20.x behind `TerminalEmulating` |
+| Processes | SwiftTerm in the app | E1 uses `openpty`, `fork` and `exec` |
+| Persistence | Files, Codable metadata and POSIX log writes | No database: the disk is the source of truth |
 | Preferences | `UserDefaults` / `@AppStorage` | Outside the root folder |
 | Tests | Swift Testing | `@Test` and `#expect` |
 | Encryption (v0.2) | CryptoKit, Security (Keychain), LocalAuthentication | AES-GCM per line |
@@ -407,7 +400,7 @@ Swift app for macOS 27, without sandbox, distributed through GitHub under the MI
 
 **Repository structure**
 
-Current layout, with the planned additions marked:
+Current layout
 
 ```
 flag-companion/
@@ -415,14 +408,15 @@ flag-companion/
 │   ├── FlagCompanion.xcodeproj
 │   ├── FlagCompanion/          SwiftUI app: windows, menus, views
 │   └── FlagCompanionTests/     app tests
-├── FlagCompanionKit/           Swift package with the app's logic, no UI
+├── FlagCompanionKit/           Local Swift package
 │   ├── Package.swift
 │   ├── Sources/
+│   │   ├── TerminalKit/        SwiftTerm adapter, login shell and zsh scripts
 │   │   ├── SessionKit/         OSC parser, state machine, events
 │   │   ├── LogStore/           append-only JSONL, reading, encryption (v0.2)
 │   │   └── ChallengeLibrary/   CTF and challenge folders, metadata
 │   └── Tests/                  one test target per module
-├── Resources/shell/            (planned) zsh integration scripts
+├── spikes/                     PTY relay and zsh marker experiments
 ├── docs/
 │   ├── spec-v0.1.md            this specification
 │   └── adr/                    architecture decision records
@@ -442,7 +436,7 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md). In short:
 
 ## v0.1 Backlog
 
-There are 14 epics, in the suggested order of execution. Each one ends in a verifiable done criterion; do not move to the next before meeting it. The spikes (E1 and the start of E5) are for learning: the code may be thrown away, the understanding may not.
+The 14 epics are listed in suggested order. A checked task has implementation or documented evidence. Each “Done when” scenario is a separate acceptance check. An unchecked learning exercise may lack evidence. The spikes (E1 and the start of E5) are for learning: the code may be thrown away, the understanding may not.
 
 ### E0 — Repository foundation
 
@@ -468,7 +462,7 @@ There are 14 epics, in the suggested order of execution. Each one ends in a veri
 - [x] Run `vim` inside it and observe `ESC[?1049h` and `ESC[?1049l`
 - [x] Handle resizing with `TIOCSWINSZ` and `SIGWINCH`
 - [x] Handle the child process exiting (`waitpid`) and close the descriptors
-- [x] Write up what you learned (it can become the first blog post) (`spikes/pty-relay/NOTES.md`)
+- [x] Write up what you learned (it can become the first blog post)
 
 **Done when:** the spike runs zsh and vim in a usable way and you can explain the role of the master side, the slave side and the line discipline.
 
@@ -490,9 +484,11 @@ There are 14 epics, in the suggested order of execution. Each one ends in a veri
 
 - [ ] Detect first launch
 - [ ] Assistant with the five steps from "First-run setup"
-- [x] Root folder selection with `NSOpenPanel` (including creating a new folder) (from the library for now; the assistant will reuse it)
-- [ ] Detect `$SHELL` and warn when it is not zsh
-- [ ] Save preferences in `UserDefaults`
+- [x] Root folder selection with `NSOpenPanel` (including creating a new folder)
+- [x] Detect the login shell with `UserShell.path()` and persist the root path in `UserDefaults`
+- [ ] Warn when structured zsh recording is unavailable
+- [ ] Save and apply recording preferences for output and initial pause state
+- [x] Apply the default challenge allowance automatically and persist per-challenge increases
 - [ ] Settings window (⌘,) with the same options
 
 **Done when:** deleting the preferences and reopening the app leads back to the assistant, and the choices made there appear in Settings.
@@ -501,12 +497,13 @@ There are 14 epics, in the suggested order of execution. Each one ends in a veri
 
 - [x] Add SwiftTerm through Swift Package Manager
 - [x] Wrap `LocalProcessTerminalView` in `NSViewRepresentable`, behind a `TerminalEmulating` protocol
-- [x] Start zsh with the challenge's `files/` as current directory
+- [x] Start the login shell with the challenge's `files/` as current directory
 - [x] Tabs: create (⌘T), close (⌘W), switch (⌘1 to ⌘9), rename by double-clicking
 - [x] Ask before closing a tab with a running process
 - [x] Keep processes alive when switching tabs
-- [ ] Configurable font and theme (monospaced, light and dark)
-- [x] Split window: terminal on the left, notes area on the right (empty for now), resizable
+- [x] Use a monospaced font and follow the system appearance
+- [ ] Let the user choose the terminal font and theme
+- [x] Split window: terminal on the left, notes on the right, resizable
 
 **Done when:** you can work on a challenge with three tabs, including `vim` and `ssh`, with no noticeable difference from macOS Terminal.
 
@@ -522,7 +519,7 @@ There are 14 epics, in the suggested order of execution. Each one ends in a veri
 - [x] Output limit with `truncated` and `bytes` (`HeadTailBuffer`, `CommandOutput`)
 - [x] Record real session streams as fixtures in the test target (`scripts/record-session-fixtures.py`, with a fake `HOME` so no user or host name is recorded)
 - [x] Tests: simple command, failing command, large output, command without output, Ctrl+C mid-run, empty Enter, multi-line command, `exit`, chunks split inside an OSC (`SessionFixtureTests`)
-- [x] Connect the parser to the terminal stream without blocking the UI (`SessionParser.events(from:)` reads `TerminalEmulating.output` in one detached task; commands go to the system log until E6)
+- [x] Connect the parser to the terminal stream without blocking the UI (`SessionRecording` reads the bounded terminal feed and passes each packet to `SessionParser.feed` off the main thread)
 
 **Done when:** running `ls`, `false` and `python3 -c 'print(1)'` in the app produces exactly three start/end pairs with exit codes 0, 1 and 0, and all fixture tests pass.
 
@@ -540,11 +537,26 @@ There are 14 epics, in the suggested order of execution. Each one ends in a veri
 
 ### E7 — Gaps: full screen and `ssh`
 
-- [ ] Detect the alternate screen during a command and write `untracked`
-- [ ] Discard output until the normal screen returns
-- [ ] Visual indication on the tab that an untracked program is running
-- [ ] Periodic `raw_chunk` for commands longer than 30 seconds or larger than 16 KB
-- [ ] Fixture tests with `vim`, `less` and an `ssh` session
+E7 records when terminal output becomes unavailable. If someone edits `files/decoder.py` in vim, E7 records the gap. [E14 — File history](e14-file-history.md) owns the saved revisions, including changes made in external editors. E7 can ship independently.
+
+The 16 KiB and 30 second thresholds control when to write pending output. The [challenge storage budget](#challenge-storage-budget) covers all terminal tabs. Handling remote markers remains open.
+
+- [x] Detect the alternate screen during a command and write `untracked`
+- [x] Discard output until the normal screen returns
+- [x] Visual indication on the tab that an untracked program is running
+- [x] Use the same challenge allowance for local and interactive sessions
+- [ ] Compare interactive SSH, one-shot remote commands, aliases and long-running local commands
+- [x] Verify concurrent tabs share one allowance, large files in `files/` do not consume it and expansion affects only the selected challenge
+- [x] Flush pending output at 16 KiB, after 30 seconds with pending data or at command end. Verify that chunks and final output never repeat bytes.
+- [x] Replay a real vim and less session in 1, 7 and 4096 byte chunks
+- [x] Bound the recording queue and test a stalled reader, tiny packets, recovery after draining and isolated tab overflow
+- [x] Verify an interactive SSH session against a Linux VM with the [local log verifier](../FlagCompanionKit/scripts/verify-ssh-log.py)
+- [x] Replay the [sanitized SSH log](../FlagCompanionKit/Tests/LogStoreTests/Fixtures/ssh.jsonl) through LogReader and reconstruct all rows from the six blocks and final remainder
+- [x] Observe a small SSH output block on disk while the remote command is still sleeping
+
+**Volume check, 2026-12-20.** A 10.427-second SSH command produced six ID-bearing output blocks and a final remainder. Concatenating them reproduced all 8,001 numbered lines (96,012 bytes) exactly once in order, with exit status 0 and no truncation. The password prompt was followed by a newline without visible input. The fixture keeps the numbered lines and block boundaries with synthetic metadata. It exercises JSONL reading, not raw PTY parsing. Keep the original session log outside the repository.
+
+**Timer check, 2026-12-20.** Run `ssh <test-host> 'echo FC_TIMER_START; sleep 45; echo FC_TIMER_END'` and watch the JSONL file from outside the recorded tab. A small `raw_chunk` containing only the first marker and the authentication prompt reached the file 30.15 seconds after the local command began. The second marker arrived in `command_end` at 46.52 seconds with exit 0 and no truncation. Use file modification time during the wait because the chunk timestamp records the first pending byte.
 
 **Done when:** opening `vim`, quitting and running `ssh` into another machine produces one `untracked` event for vim and readable `raw_chunk` blocks for the remote session.
 
@@ -556,7 +568,7 @@ There are 14 epics, in the suggested order of execution. Each one ends in a veri
 - [x] Create a custom tab through + (creates the file and updates `tabs`)
 - [x] Rename and remove custom tabs
 - [x] Reread files when the app becomes active (edits made in Obsidian)
-- [x] The ← button in the header returns to the library
+- [x] The Library button in the window toolbar and ⌘[ return to the library
 
 **Done when:** a note edited in the app looks the same in Obsidian, and an edit made in Obsidian appears in the app when you return to it.
 
@@ -573,33 +585,46 @@ There are 14 epics, in the suggested order of execution. Each one ends in a veri
 
 ### E10 — Bottom bar: highlights and pause
 
-- [ ] Highlight input and highlight output buttons producing `highlight` on the last completed command
-- [ ] Margin marker in the terminal on the highlighted command's line (overlay on the SwiftTerm view)
-- [ ] Temporary "Highlighted: `<command>`" notice
-- [ ] Undo highlight with ⌘Z, producing `unhighlight`
-- [ ] Send to Findings: append a block with the command and output to `findings.md`
-- [ ] Pause and resume with an indicator on the tab and in the bar
-- [ ] Buttons disabled when there is no completed command
+- [x] Highlight input and highlight output buttons producing `highlight` on the last completed command
+- [x] Margin marker in the terminal on the highlighted command's line (overlay on the SwiftTerm view)
+- [x] Temporary "Highlighted: `<command>`" notice
+- [x] Undo highlight with ⌘Z, producing `unhighlight`
+- [x] Send to Findings: append a block with the command and output to `findings.md`
+- [x] Pause and resume with an indicator on the tab and in the bar
+- [x] Buttons disabled when there is no completed command
+
+- [x] Save an explicit selection independently of the latest completed command
+- [x] Verify the output marker, undo and Markdown saved to Findings in the macOS app
+- [x] Confirm that a paused local command is absent from the log and recording resumes
+- [x] Save a selection during authenticated SSH and verify it survives disconnect
+- [ ] Verify each keyboard shortcut independently and the Findings tab flash
+
+Manual check on 2026-12-20. The live SSH log contained two separate evidence events before command_end. Both remained after disconnect. The SSH client exited with status 0, with no truncation or sequence gaps.
+
+The command actions require a completed command. Pause and selection work independently. The provisional Findings summary keeps up to 64 KiB of recorded output, with an omission notice for longer output. Partial recordings are labelled. The gutter looks for a matching prompt line within 512 rows of the viewport bottom. Wrapped commands, reflow or expired scrollback may leave a log highlight without a visible marker.
 
 **Done when:** highlighting the output of `xxd enc` records the event in the log, shows the marker and, when sent to Findings, the block appears formatted in the Markdown.
 
 ### E11 — Menu bar and shortcuts
 
-- [ ] File, Edit, View, Terminal and Challenge menus with the items from "Interface"
-- [ ] Shortcuts through `.keyboardShortcut` and SwiftUI `Commands`
+- [x] Add SwiftUI commands and shortcuts for creating CTFs and challenges, opening the root folder, managing terminal tabs and returning to the library
+- [ ] Complete the menus in [Interface](#interface), including notes visibility and navigation, terminal search and clear, and recording actions
 - [ ] Check for conflicts with system and SwiftTerm shortcuts
-- [ ] Items disabled when they make no sense in context
-- [ ] Mark challenge as solved and record the flag (⇧⌘F)
+- [x] Disable tab commands outside a workspace and flag recording without a selected challenge
+- [ ] Verify availability and target selection for all commands across multiple windows
+- [x] Mark challenge as solved and record the flag (⇧⌘F)
 
 **Done when:** you can solve an entire challenge using only the keyboard.
 
 ### E12 — v0.1 security
 
 - [ ] Audit that no code path records keyboard input
-- [ ] Check the permissions of every created file in an automated test
+- [x] Test permissions for library folders, metadata, notes, shell scripts and session logs
+- [ ] Check coverage for every file created by the release, including E9 screenshots
 - [ ] Test: type the `sudo` password and check that it does not appear in the log
-- [ ] "What Flag Companion records" section in the README
-- [ ] ADR 0002 "v0.1 threat model"
+- [x] Add [What Flag Companion records](../README.md#what-flag-companion-records) to the README
+- [ ] Recheck the disclosure after E7, E10 and the capture audit
+- [ ] Write the v0.1 threat model ADR using the next available number (0002 covers Linux tabs)
 
 **Done when:** the three tests pass and the README describes exactly what goes to disk.
 
@@ -614,7 +639,13 @@ There are 14 epics, in the suggested order of execution. Each one ends in a veri
 
 **Done when:** the criterion in "v0.1 Scope" is met on a real challenge and the release is public.
 
+## Known recording limits
+
+A full allowance can prevent even gap metadata from being written. The toolbar reports the failure. External file changes are reconciled on open and activation. App quotas cannot constrain other processes. A failed note save must be resolved before closing the challenge.
+
 ## Roadmap and next steps
+
+[E14 — File history](e14-file-history.md) is a separate, unscheduled epic. Its capture policy covers automatic text and source revisions, manual binary snapshots and configurable path rules. It does not change the v0.1 release criteria.
 
 After v0.1, the project moves through three phases. Each one starts only when the previous one is in daily use on real CTFs.
 
@@ -626,6 +657,8 @@ After v0.1, the project moves through three phases. Each one starts only when th
 | Later | Undated ideas | iPhone companion, restore terminals on reopen | — |
 
 **Open decisions**
+
+- [ ] Schedule the [Linux tab](adr/0002-linux-tab-apple-container.md) for v0.1 or v0.2 after assessing E7 capture behavior
 
 - [x] Check whether the name Flag Companion is already used on GitHub and the App Store
 - [x] Final number for the app's own OSC marker: none, the command text goes in `OSC 133;C;cmdline_url=` (kitty's extension)
