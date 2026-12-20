@@ -3,6 +3,7 @@
 public enum ScannedPiece: Equatable, Sendable {
     case output([UInt8])
     case marker(ShellMarker)
+    case alternateScreen(Bool)
 }
 
 /// Finds the app's markers in the bytes read from the PTY, which arrive in
@@ -25,7 +26,7 @@ public struct OSCScanner: Sendable {
     public static let defaultMaxSequenceBytes = 1024 * 1024
 
     private enum State {
-        case ground, escape, sequence, escapeInSequence
+        case ground, escape, control, sequence, escapeInSequence
     }
 
     private static let esc: UInt8 = 0x1B
@@ -34,6 +35,7 @@ public struct OSCScanner: Sendable {
     private static let stringTerminatorEnd: UInt8 = 0x5C  // the "\" of ESC \
 
     private let maxSequenceBytes: Int
+    var hasPendingEscape: Bool { state != .ground }
     private var state = State.ground
     private var sequence: [UInt8] = []
     private var output: [UInt8] = []
@@ -58,6 +60,7 @@ public struct OSCScanner: Sendable {
     private mutating func consume(_ byte: UInt8) {
         switch state {
         case .ground: consumeInGround(byte)
+        case .control: consumeControl(byte)
         case .escape: consumeAfterEscape(byte)
         case .sequence: consumeInSequence(byte)
         case .escapeInSequence: consumeAfterEscapeInSequence(byte)
@@ -72,10 +75,10 @@ public struct OSCScanner: Sendable {
         }
     }
 
-    /// The byte after `ESC` decides: `]` opens an OSC, anything else (a color,
-    /// a cursor move) is ordinary output.
+    /// Only OSC and alternate-screen controls affect recording.
     private mutating func consumeAfterEscape(_ byte: UInt8) {
         switch byte {
+        case 0x5B: state = .control  // ESC [
         case Self.introducer[1]:
             state = .sequence
         case Self.esc:
@@ -84,6 +87,23 @@ public struct OSCScanner: Sendable {
             output += [Self.esc, byte]
             state = .ground
         }
+    }
+
+    /// Hold only prefixes of DEC screen switches across PTY reads. Forward
+    /// other CSI sequences unchanged, including colors and bracketed paste.
+    private static let modes = ["?47", "?1047", "?1049"].map { Array($0.utf8) }
+
+    private mutating func consumeControl(_ byte: UInt8) {
+        if (byte == 0x68 || byte == 0x6C), Self.modes.contains(sequence) {
+            flushOutput()
+            pieces.append(.alternateScreen(byte == 0x68))
+        } else {
+            if byte != Self.esc { sequence.append(byte) }
+            if byte != Self.esc && Self.modes.contains(where: { $0.starts(with: sequence) }) { return }
+            output += [Self.esc, 0x5B] + sequence
+        }
+        sequence = []
+        state = byte == Self.esc ? .escape : .ground
     }
 
     private mutating func consumeInSequence(_ byte: UInt8) {

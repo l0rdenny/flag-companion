@@ -117,3 +117,31 @@ private func raw(_ text: String, at time: Date) -> StampedEvent {
     // The piece after the last newline waits for the next block.
     #expect(translator.flush().map(\.event) == [.rawChunk(id: nil, output: "y")])
 }
+
+@MainActor
+@Test func gapUsesTheRunningCommandAndKeepsItsOriginalStartTime() {
+    var translator = SessionLogTranslator()
+    let command = SessionEvent.commandStart(id: "c1", command: "vim", directory: nil)
+    _ = translator.logEvents(for: stamped(command, at: start))
+    let gap = translator.logEvents(for: stamped(.alternateScreen(true), at: start + 1))
+    #expect(gap.first?.event == .untracked(id: "c1", cmd: "vim", reason: .alternateScreen))
+    #expect(translator.logEvents(for: stamped(.alternateScreen(false), at: start + 2)).isEmpty)
+    let end = SessionEvent.commandEnd(id: "c1", exitCode: 0, output: CommandOutput([]))
+    let result = translator.logEvents(for: stamped(end, at: start + 3))
+    #expect(result.first?.event == .commandEnd(
+        id: "c1", exit: 0, output: "", truncated: false, bytes: 0, durationMs: 3000))
+}
+
+@MainActor
+@Test func silentCommandFlushesPartialOutputAfterThirtySeconds() {
+    var translator = SessionLogTranslator()
+    _ = translator.logEvents(for: stamped(.commandStart(id: "c1", command: "ssh", directory: nil), at: start))
+    _ = translator.logEvents(for: raw("remote\u{1b}[3", at: start))
+    #expect(translator.flushIfQuiet(at: start + 29).isEmpty)
+    #expect(translator.flushIfQuiet(at: start + 30).first?.event == .rawChunk(id: "c1", output: "remote"))
+    _ = translator.logEvents(for: raw("1mok\n", at: start + 31))
+    let end = SessionEvent.commandEnd(id: "c1", exitCode: 0, output: CommandOutput([]))
+    let final = translator.logEvents(for: stamped(end, at: start + 32))
+    #expect(final.first?.event == .commandEnd(
+        id: "c1", exit: 0, output: "ok\n", truncated: false, bytes: 14, durationMs: 32000))
+}

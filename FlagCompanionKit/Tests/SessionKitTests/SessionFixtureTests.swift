@@ -13,6 +13,27 @@ private struct Command: Equatable, CustomStringConvertible {
     var description: String { "\(text) → \(exitCode.map(String.init) ?? "nil"): \(output.debugDescription)" }
 }
 
+@Test(arguments: [1, 7, 4096])
+func fullScreenProgramsLeaveGapsAndKeepSurroundingOutput(chunkSize: Int) throws {
+    let stream = try fixture("fullscreen")
+    var parser = SessionParser()
+    var transitions: [Bool] = []
+    for offset in stride(from: 0, to: stream.count, by: chunkSize) {
+        for event in parser.feed(Array(stream.dropFirst(offset).prefix(chunkSize))) {
+            if case .alternateScreen(let active) = event { transitions.append(active) }
+        }
+    }
+    #expect(transitions == [true, false, true, false])
+    let results = commands(in: stream, chunkSize: chunkSize)
+    try #require(results.count == 4)
+    #expect(results[0].output.contains("before"))
+    #expect(results[0].output.contains("after"))
+    #expect(results[0].exitCode == 0)
+    #expect(results[1].exitCode == 0)
+    #expect(results.allSatisfy { !$0.output.contains("PRIVATE_") })
+    #expect(results[2].output == "recovered\n")
+}
+
 private let home = "/tmp/flag-companion-fixture-home"
 
 private func fixture(_ name: String) throws -> [UInt8] {
@@ -42,7 +63,7 @@ private func commands(in bytes: [UInt8], chunkSize: Int = 4096) -> [Command] {
         case .commandEnd(_, let exitCode, let output):
             commands[commands.count - 1].exitCode = exitCode
             commands[commands.count - 1].output = OutputCleaner.clean(output)
-        case .rawChunk:
+        case .rawChunk, .alternateScreen:
             break
         }
     }

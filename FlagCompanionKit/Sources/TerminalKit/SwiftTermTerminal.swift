@@ -12,14 +12,12 @@ import SwiftTerm
 public final class SwiftTermTerminal: TerminalEmulating {
     private let terminalView = OutputTappingTerminalView(frame: .zero)
     private let processEvents = ProcessEvents()
-    private let outputInput: AsyncStream<[UInt8]>.Continuation
 
     public var onExit: (() -> Void)?
     public var view: NSView { terminalView }
-    public let output: AsyncStream<[UInt8]>
+    public let output = TerminalOutput()
 
     public init(fontSize: CGFloat = 13) {
-        (output, outputInput) = AsyncStream.makeStream(of: [UInt8].self)
         terminalView.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
         // Text colors follow the system appearance, so the terminal matches light and dark mode.
         terminalView.nativeBackgroundColor = .textBackgroundColor
@@ -27,9 +25,11 @@ public final class SwiftTermTerminal: TerminalEmulating {
         terminalView.processDelegate = processEvents
         // Only a copy is made here, on the main thread; parsing happens
         // wherever `output` is read.
-        terminalView.onOutput = { [outputInput] bytes in outputInput.yield(Array(bytes)) }
-        processEvents.onTerminated = { [weak self, outputInput] in
-            outputInput.finish()
+        terminalView.onOutput = { [output] bytes in
+            if !output.overflowed { output.send(Array(bytes)) }
+        }
+        processEvents.onTerminated = { [weak self, output] in
+            output.finish()
             self?.onExit?()
         }
     }
@@ -44,6 +44,16 @@ public final class SwiftTermTerminal: TerminalEmulating {
         return foregroundGroup > 0 && foregroundGroup != process.shellPid
     }
 
+    public var selection: String? { terminalView.getSelection() }
+
+    public func locateCommand(id: String, text: String) {
+        terminalView.gutter.locate(id: id, text: text)
+    }
+
+    public func markCommand(id: String, input: Bool, enabled: Bool) {
+        terminalView.gutter.mark(id: id, input: input, enabled: enabled)
+    }
+
     public func start(_ launch: ShellLaunch) {
         terminalView.startProcess(
             executable: launch.executable,
@@ -56,7 +66,7 @@ public final class SwiftTermTerminal: TerminalEmulating {
 
     public func terminate() {
         processEvents.onTerminated = nil
-        outputInput.finish()
+        output.finish()
         terminalView.process?.terminate()
     }
 
@@ -69,11 +79,29 @@ public final class SwiftTermTerminal: TerminalEmulating {
 /// to `onOutput`, right after drawing it. SwiftTerm calls `dataReceived` on
 /// the main thread, so `onOutput` must stay quick.
 private final class OutputTappingTerminalView: LocalProcessTerminalView {
+    lazy var gutter: TerminalGutter = {
+        let overlay = TerminalGutter(frame: bounds)
+        overlay.autoresizingMask = [.width, .height]
+        addSubview(overlay)
+        return overlay
+    }()
+
+    override func scrolled(source: TerminalView, position: Double) {
+        super.scrolled(source: source, position: position)
+        gutter.needsDisplay = true
+    }
+
+    override func scrolled(source terminal: Terminal, yDisp: Int) {
+        super.scrolled(source: terminal, yDisp: yDisp)
+        gutter.needsDisplay = true
+    }
+
     var onOutput: ((ArraySlice<UInt8>) -> Void)?
 
     override func dataReceived(slice: ArraySlice<UInt8>) {
         super.dataReceived(slice: slice)
         onOutput?(slice)
+        gutter.needsDisplay = true
     }
 }
 

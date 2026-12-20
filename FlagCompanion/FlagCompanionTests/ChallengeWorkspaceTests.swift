@@ -12,7 +12,7 @@ private final class FakeTerminal: TerminalEmulating {
     let view = NSView()
     var hasRunningCommand = false
     var onExit: (() -> Void)?
-    let (output, outputInput) = AsyncStream.makeStream(of: [UInt8].self)
+    let output = TerminalOutput()
     private(set) var startedLaunch: ShellLaunch?
     private(set) var wasTerminated = false
 
@@ -20,19 +20,22 @@ private final class FakeTerminal: TerminalEmulating {
     /// Like the real terminal, ending the shell finishes its output.
     func terminate() {
         wasTerminated = true
-        outputInput.finish()
+        output.finish()
     }
 
     /// The shell prints `text`, markers included.
     func prints(_ text: String) {
-        outputInput.yield(Array(text.utf8))
+        output.send(Array(text.utf8))
     }
 
     /// The shell exits on its own, as after `exit`.
     func shellExits() {
-        outputInput.finish()
+        output.finish()
         onExit?()
     }
+    var selection: String?
+    func locateCommand(id: String, text: String) {}
+    func markCommand(id: String, input: Bool, enabled: Bool) {}
     func focus() {}
 }
 
@@ -262,4 +265,99 @@ private func logLines(of tab: TerminalTab, in folder: URL) async throws -> [LogL
     for tab in tabs {
         #expect(try await logLines(of: tab, in: folder).last?.event == .sessionEnd(reason: .closed))
     }
+}
+
+@MainActor
+@Test func recordedGapSeparatesCommandBoundariesAndExcludesScreenText() async throws {
+    let folder = try temporaryChallengeFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let fixture = WorkspaceFixture(challengeFolder: folder)
+    fixture.openTabs(1)
+    let tab = try #require(fixture.workspace.selectedTab)
+    fixture.terminals[0].prints("\u{1B}]133;C;cmdline_url=vim\u{07}before\n\u{1B}[?104")
+    fixture.terminals[0].prints("9hhidden\u{1B}[?1049lafter\n\u{1B}]133;D;0\u{07}")
+    fixture.workspace.requestClose(tab)
+
+    let events = try await logLines(of: tab, in: folder).map(\.event)
+    try #require(events.map(\.type) == ["session_start", "command_start", "raw_chunk", "untracked", "command_end", "session_end"])
+    #expect(events[2] == .rawChunk(id: "c1", output: "before\n"))
+    #expect(events[3] == .untracked(id: "c1", cmd: "vim", reason: .alternateScreen))
+    guard case .commandEnd("c1", 0, let output, _, _, _) = events[4] else {
+        Issue.record("Expected the original command to finish normally")
+        return
+    }
+    #expect(output == "after\n")
+    #expect(!tab.isUntracked)
+}
+
+@MainActor
+@Test func longCommandKeepsItsMiddleAndCountsEachByteOnce() async throws {
+    let folder = try temporaryChallengeFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let fixture = WorkspaceFixture(challengeFolder: folder)
+    fixture.openTabs(1)
+    let tab = try #require(fixture.workspace.selectedTab)
+    let body = String(repeating: "a", count: 16_383) + "á" + String(repeating: "line\n", count: 20_000)
+    fixture.terminals[0].prints("\u{1B}]133;C;cmdline_url=ssh%20box\u{07}" + body + "\u{1B}]133;D;0\u{07}")
+    fixture.workspace.requestClose(tab)
+    let events = try await logLines(of: tab, in: folder).map(\.event)
+    let chunks = events.compactMap { event -> String? in
+        guard case .rawChunk("c1", let text) = event else { return nil }
+        return text
+    }
+    #expect(chunks.count > 4)
+    guard case .commandEnd("c1", 0, let tail, false, let bytes, _) = events.dropLast().last else {
+        Issue.record("Missing command end")
+        return
+    }
+    #expect(bytes == body.utf8.count)
+    #expect(chunks.joined() + tail == body)
+}
+
+@MainActor
+@Test func shellWithoutHooksRecordsRawOutputAndReportsNoIntegration() async throws {
+    let folder = try temporaryChallengeFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let terminal = FakeTerminal()
+    let workspace = ChallengeWorkspace(challengeFolder: folder, shell: "/bin/bash",
+        shellIntegration: shellIntegration, makeTerminal: { terminal })
+    workspace.openTab()
+    let tab = try #require(workspace.selectedTab)
+    terminal.prints("remote text\n")
+    workspace.requestClose(tab)
+    let lines = try await logLines(of: tab, in: folder)
+    guard case .sessionStart(let start) = lines.first?.event else {
+        Issue.record("Missing session metadata")
+        return
+    }
+    #expect(!start.integration)
+    #expect(lines.contains { $0.event == .rawChunk(id: nil, output: "remote text\n") })
+}
+
+@MainActor
+@Test func overflowStopsOnlyRecordingAndLeavesAReadablePrefix() async throws {
+    let folder = try temporaryChallengeFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let fixture = WorkspaceFixture(challengeFolder: folder)
+    fixture.openTabs(2)
+    let first = fixture.workspace.tabs[0]
+    let second = fixture.workspace.tabs[1]
+    fixture.terminals[0].prints("\u{1B}]133;C;cmdline_url=long\u{07}accepted")
+    fixture.terminals[0].output.send([UInt8](repeating: 65, count: 4 * 1024 * 1024 + 1))
+    fixture.terminals[0].prints("ignored\u{1B}]133;D;0\u{07}")
+    fixture.terminals[1].prints("\u{1B}]133;C;cmdline_url=ok\u{07}other\u{1B}]133;D;0\u{07}")
+    fixture.workspace.requestClose(second)
+
+    let events = try await logLines(of: first, in: folder).map(\.event)
+    #expect(first.recordingOverflow)
+    #expect(!fixture.terminals[0].wasTerminated)
+    #expect(events.last == .sessionEnd(reason: .recordingOverflow))
+    guard case .commandEnd("c1", nil, "accepted", true, 8, _) = events.dropLast().last else {
+        Issue.record("Expected an interrupted command with only its accepted output")
+        return
+    }
+    let other = try await logLines(of: second, in: folder).map(\.event)
+    #expect(other.last == .sessionEnd(reason: .closed))
+    #expect(!second.recordingOverflow)
+    fixture.workspace.requestClose(first)
 }

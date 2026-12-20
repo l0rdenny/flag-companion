@@ -21,10 +21,13 @@ public protocol TerminalEmulating: AnyObject {
     /// Called once when the shell process exits, for example after `exit`.
     var onExit: (() -> Void)? { get set }
 
-    /// Every byte the shell prints, in order, as it is drawn. It finishes when
-    /// the shell exits or the terminal is closed. Read it from one place only:
-    /// an `AsyncStream` hands each chunk to a single reader.
-    var output: AsyncStream<[UInt8]> { get }
+    /// Ordered recording feed. Overflow stops this feed without closing the shell.
+    var output: TerminalOutput { get }
+
+    /// Read only on an explicit request to save evidence.
+    var selection: String? { get }
+    func locateCommand(id: String, text: String)
+    func markCommand(id: String, input: Bool, enabled: Bool)
 
     func start(_ launch: ShellLaunch)
 

@@ -8,9 +8,12 @@ public enum SessionEvent: Equatable, Sendable {
     /// the shell exited (`exit`, a closed `ssh` tab) or a `D` marker was lost.
     /// `output` is still raw; `OutputCleaner` turns it into the log's text.
     case commandEnd(id: String, exitCode: Int?, output: CommandOutput)
-    /// Output printed while no command was running, such as a background job
+    /// In streaming mode this also carries bytes between command boundaries.
+    /// Otherwise it carries output outside commands, such as a background job
     /// finishing.
     case rawChunk(output: [UInt8])
+    /// Screen transitions are independent of command boundaries.
+    case alternateScreen(Bool)
 }
 
 /// Turns the pieces from `OSCScanner` into commands, following the spec
@@ -40,41 +43,58 @@ public struct SessionStateMachine: Sendable {
     }
 
     private var state = State.idle
+    private var alternate = false
     /// What the open command printed so far. It lives outside `State` because
     /// a buffer copied out of an enum case is shared with it, and appending to
     /// a shared array copies the whole array: on every chunk, up to the limit.
     private var output: HeadTailBuffer
+    private let streaming: Bool
     private let outputLimit: Int
     private var directory: String?
+    mutating func forgetDirectory() { directory = nil }
     private var commandCount = 0
 
     /// `outputLimit` is the most bytes kept per command (the start and the end).
-    public init(outputLimit: Int = CommandOutputLimit.maxBytesPerCommand) {
+    public init(outputLimit: Int = CommandOutputLimit.maxBytesPerCommand, streaming: Bool = false) {
+        self.streaming = streaming
         self.outputLimit = outputLimit
         output = HeadTailBuffer(limit: outputLimit)
     }
 
     public mutating func handle(_ piece: ScannedPiece) -> [SessionEvent] {
-        switch (state, piece) {
-        case (.running, .output(let bytes)):
+        switch piece {
+        case .alternateScreen(let active):
+            guard alternate != active else { return [] }
+            alternate = active
+            return [.alternateScreen(active)]
+        case .marker(let marker):
+            return alternate ? [] : handle(marker)
+        case .output(let bytes):
+            return alternate ? [] : handleOutput(bytes)
+        }
+    }
+
+    private mutating func handleOutput(_ bytes: [UInt8]) -> [SessionEvent] {
+        switch state {
+        case .running:
+            if streaming { return [.rawChunk(output: bytes)] }
             output.append(bytes)
             return []
 
-        case (.idle, .output(let bytes)):
+        case .idle:
             return [.rawChunk(output: bytes)]
 
-        case (.prompt, .output):
+        case .prompt:
             return []
-
-        case (_, .marker(let marker)):
-            return handle(marker)
         }
     }
 
     /// Ends the session: a command still open is closed with its output, so
     /// nothing printed is lost when the shell exits before sending `D`.
     public mutating func shellExited() -> [SessionEvent] {
-        let events = closeOpenCommand(exitCode: nil)
+        var events: [SessionEvent] = alternate ? [.alternateScreen(false)] : []
+        alternate = false
+        events += closeOpenCommand(exitCode: nil)
         state = .idle
         return events
     }

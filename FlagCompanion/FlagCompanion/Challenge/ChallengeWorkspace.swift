@@ -11,6 +11,8 @@ import TerminalKit
 final class TerminalTab: Identifiable {
     let id = UUID()
     let number: Int
+    var isUntracked = false
+    var recordingOverflow = false
     var name: String
     let terminal: any TerminalEmulating
     /// Parses the terminal's output into commands; ends when the shell exits.
@@ -109,6 +111,11 @@ final class ChallengeWorkspace {
         tab.recording = SessionRecording.start(
             tabNumber: tab.number, output: tab.terminal.output, logFile: logFile(for: tab),
             sessionStart: sessionStart(for: tab),
+            budget: budget, onFailure: { [weak self] in
+                self?.recordingFailed = true
+            },
+            onOverflow: { tab.recordingOverflow = true },
+            onScreenChange: { tab.isUntracked = $0 },
             endReason: { tab.closedByApp ? .closed : .shellExited })
         tab.terminal.start(
             ShellLaunch.login(shell: shell, in: filesFolder, integration: shellIntegration))
