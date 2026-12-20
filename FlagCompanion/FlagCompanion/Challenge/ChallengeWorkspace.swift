@@ -13,6 +13,13 @@ final class TerminalTab: Identifiable {
     let number: Int
     var isUntracked = false
     var recordingOverflow = false
+    var writeFailed = false
+    var isPaused = false
+    var lastCommand: RecordedCommand?
+    var marks: Set<String> = []
+    var notice: String?
+    @ObservationIgnored var noticeTask: Task<Void, Never>?
+    @ObservationIgnored weak var undoManager: UndoManager?
     var name: String
     let terminal: any TerminalEmulating
     /// Parses the terminal's output into commands; ends when the shell exits.
@@ -112,10 +119,19 @@ final class ChallengeWorkspace {
             tabNumber: tab.number, output: tab.terminal.output, logFile: logFile(for: tab),
             sessionStart: sessionStart(for: tab),
             budget: budget, onFailure: { [weak self] in
+                tab.writeFailed = true
+                tab.show("Log write failed")
                 self?.recordingFailed = true
             },
             onOverflow: { tab.recordingOverflow = true },
             onScreenChange: { tab.isUntracked = $0 },
+            onCompleted: { command in
+                tab.lastCommand = command
+                tab.terminal.locateCommand(id: command.id, text: command.command)
+            },
+            onEvidence: { saved in
+                tab.show(saved ? "Selection saved" : "Selection not saved. Expand storage.")
+            },
             endReason: { tab.closedByApp ? .closed : .shellExited })
         tab.terminal.start(
             ShellLaunch.login(shell: shell, in: filesFolder, integration: shellIntegration))
@@ -159,6 +175,7 @@ final class ChallengeWorkspace {
             tab.closedByApp = true
             tab.terminal.terminate()
         }
+        for tab in tabs { tab.undoManager?.removeAllActions(withTarget: tab) }
         tabs.removeAll()
         selectedTabID = nil
     }
@@ -192,6 +209,7 @@ final class ChallengeWorkspace {
 
     private func remove(_ tab: TerminalTab) {
         guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
+        tab.undoManager?.removeAllActions(withTarget: tab)
         tabs.remove(at: index)
         guard selectedTabID == tab.id else { return }
         selectedTabID = tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)].id

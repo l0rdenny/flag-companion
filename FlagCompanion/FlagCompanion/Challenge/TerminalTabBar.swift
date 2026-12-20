@@ -34,6 +34,10 @@ private struct TerminalTabButton: View {
 
     var body: some View {
         HStack(spacing: 6) {
+            if !tab.recordingOverflow {
+                Circle().fill(tab.isPaused ? Color.gray : tab.writeFailed ? .orange : .red).frame(width: 7, height: 7)
+                    .accessibilityLabel(tab.isPaused ? "Recording paused" : "Recording")
+            }
             if tab.recordingOverflow {
                 Label("Recording stopped", systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)

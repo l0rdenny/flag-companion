@@ -100,6 +100,9 @@ private struct NoteTabButton: View {
                     ? AnyShapeStyle(.selection.opacity(0.35)) : AnyShapeStyle(.clear),
                 in: RoundedRectangle(cornerRadius: 6)
             )
+            .background(tab == "findings" && notes.findingsFlash ? Color.accentColor.opacity(0.4) : .clear,
+                in: RoundedRectangle(cornerRadius: 6))
+            .animation(.easeInOut(duration: 0.15), value: notes.findingsFlash)
             .contextMenu {
                 if notes.isCustomTab(tab) {
                     Button("Rename…") {

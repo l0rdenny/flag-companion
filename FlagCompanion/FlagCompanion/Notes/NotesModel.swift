@@ -92,6 +92,43 @@ final class NotesModel {
         }
     }
 
+    private(set) var findingsFlash = false
+    @ObservationIgnored private var flashTask: Task<Void, Never>?
+
+    func appendFinding(_ command: RecordedCommand) -> Bool {
+        guard let challenge else { return false }
+        do {
+            let tab = "findings"
+            let before = selectedTab == tab && hasUnsavedChanges
+                ? text : try ChallengeNotes.read(tab: tab, of: challenge)
+            let updated = before + (before.isEmpty ? "" : "\n\n") + command.markdown
+            let save = { try ChallengeNotes.write(updated, tab: tab, of: challenge) }
+            if let budget {
+                try budget.replaceNote(at: ChallengeNotes.noteFile(tab: tab, of: challenge),
+                    bytes: updated.utf8.count, save: save)
+            } else {
+                try save()
+            }
+            if selectedTab == tab {
+                pendingSave?.cancel()
+                savedText = updated
+                text = updated
+            }
+            flashTask?.cancel()
+            findingsFlash = true
+            flashTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(650))
+                if !Task.isCancelled { self?.findingsFlash = false }
+            }
+            return true
+        } catch LogWriterError.budgetExceeded {
+            failureMessage = "Expand storage to send this command to Findings."
+        } catch {
+            report(error)
+        }
+        return false
+    }
+
     private func scheduleSave() {
         guard hasUnsavedChanges else { return }
         pendingSave?.cancel()
