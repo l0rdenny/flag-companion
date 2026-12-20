@@ -14,9 +14,11 @@ public enum LogEvent: Equatable, Sendable {
     /// a partial block of a long one.
     case rawChunk(id: String?, output: String)
     case untracked(id: String, cmd: String, reason: UntrackedReason)
+    case evidence(text: String)
     case highlight(target: String, part: HighlightPart)
     case unhighlight(target: String, part: HighlightPart)
     case sentToNotes(target: String, file: String)
+    case outputOmitted(id: String?)
     case recordingPaused
     case recordingResumed
     case sessionEnd(reason: SessionEndReason)
@@ -29,9 +31,11 @@ public enum LogEvent: Equatable, Sendable {
         case .commandEnd: "command_end"
         case .rawChunk: "raw_chunk"
         case .untracked: "untracked"
+        case .evidence: "evidence"
         case .highlight: "highlight"
         case .unhighlight: "unhighlight"
         case .sentToNotes: "sent_to_notes"
+        case .outputOmitted: "output_omitted"
         case .recordingPaused: "recording_paused"
         case .recordingResumed: "recording_resumed"
         case .sessionEnd: "session_end"
@@ -76,5 +80,16 @@ public enum UntrackedReason: String, Sendable, Codable {
 
 public enum SessionEndReason: String, Sendable, Codable {
     case closed
+    case recordingOverflow = "recording_overflow"
     case shellExited = "shell_exited"
+}
+
+extension LogEvent {
+    var containsOutput: Bool {
+        switch self {
+        case .rawChunk, .evidence: true
+        case .commandEnd(_, _, let text, _, _, _): !text.isEmpty
+        default: false
+        }
+    }
 }
