@@ -114,12 +114,17 @@ private func writer(
     try LogWriter(url: url, now: { Date() }, timeZone: .current, syncInterval: interval, sync: counter.sync)
 }
 
+// Keep the entire batch in one actor turn. The scheduled sync cannot
+// reenter LogWriter until the last assertion, even on a slow runner.
+private func appendBatch(to writer: isolated LogWriter, counting counter: SyncCounter) throws {
+    for _ in 0..<50 { try writer.append(.recordingPaused) }
+    #expect(counter.count == 0)
+}
+
 @Test func manyAppendsWithinTheIntervalShareOneSync() async throws {
     let counter = SyncCounter()
-    // A whole second, so 50 appends fit inside one interval even on a busy machine.
-    let writer = try writer(at: try temporaryLogURL(), counting: counter, every: .seconds(1))
-    for _ in 0..<50 { try await writer.append(.recordingPaused) }
-    #expect(counter.count == 0)  // scheduled, not yet run
+    let writer = try writer(at: try temporaryLogURL(), counting: counter, every: .zero)
+    try await appendBatch(to: writer, counting: counter)
 
     try await counter.waitFor(1)
     await writer.close()  // nothing pending: closing adds no sync
