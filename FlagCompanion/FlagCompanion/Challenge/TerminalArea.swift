@@ -6,6 +6,7 @@ import TerminalKit
 /// keep their screen when another tab is shown.
 struct TerminalArea: View {
     let workspace: ChallengeWorkspace
+    @State private var showActions = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -20,9 +21,33 @@ struct TerminalArea: View {
                     NoTerminalsView(workspace: workspace)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             if let tab = workspace.selectedTab {
                 Divider()
-                RecordingBar(tab: tab, notes: workspace.notes).id(tab.id)
+                RecordingBar(tab: tab, notes: workspace.notes, showActions: $showActions).id(tab.id)
+            }
+        }
+        .onChange(of: workspace.selectedTabID) { showActions = false }
+        .overlayPreferenceValue(ActionButtonAnchor.self) { anchor in
+            if showActions, let anchor, let tab = workspace.selectedTab {
+                GeometryReader { geometry in
+                    let button = geometry[anchor]
+                    ZStack(alignment: .topLeading) {
+                        Color.clear.contentShape(Rectangle()).onTapGesture {
+                            showActions = false
+                            tab.terminal.focus()
+                        }
+                        EvidenceMenu(tab: tab) {
+                            showActions = false
+                            tab.terminal.focus()
+                        }
+                        .alignmentGuide(.leading) { $0.width / 2 - button.midX }
+                        .alignmentGuide(.top) { $0.height - button.minY + 4 }
+                    }
+                    .frame(
+                        width: geometry.size.width, height: geometry.size.height,
+                        alignment: .topLeading)
+                }
             }
         }
     }
@@ -45,12 +70,22 @@ private struct NoTerminalsView: View {
 private struct TerminalHost: NSViewRepresentable {
     let terminal: any TerminalEmulating
     let isActive: Bool
+    @Environment(\.terminalTheme) private var theme
 
     func makeNSView(context: Context) -> NSView {
         terminal.view
     }
 
     func updateNSView(_ view: NSView, context: Context) {
+        if context.coordinator.theme != theme, let swiftTerm = terminal as? SwiftTermTerminal {
+            let palette = theme.palette
+            swiftTerm.applyColors(
+                background: NSColor(rgb: palette.terminal),
+                foreground: NSColor(rgb: palette.text),
+                cursor: NSColor(rgb: palette.cursor),
+                selection: NSColor(rgb: palette.selection), ansi: palette.ansi)
+            context.coordinator.theme = theme
+        }
         view.isHidden = !isActive
         guard isActive, !context.coordinator.wasActive else {
             context.coordinator.wasActive = isActive
@@ -64,6 +99,7 @@ private struct TerminalHost: NSViewRepresentable {
     func makeCoordinator() -> FocusTracker { FocusTracker() }
 
     final class FocusTracker {
+        var theme: AppTheme?
         var wasActive = false
     }
 }

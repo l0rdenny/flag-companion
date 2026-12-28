@@ -178,7 +178,8 @@ private final class WorkspaceFixture {
 /// A challenge folder with an empty `logs/`, in the test's own temporary folder.
 private func temporaryChallengeFolder() throws -> URL {
     let folder = FileManager.default.temporaryDirectory
-        .appending(path: "ChallengeWorkspaceTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        .appending(
+            path: "ChallengeWorkspaceTests-\(UUID().uuidString)", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(
         at: folder.appending(path: "logs"), withIntermediateDirectories: true)
     return folder
@@ -188,7 +189,9 @@ private func temporaryChallengeFolder() throws -> URL {
 @MainActor
 private func logLines(of tab: TerminalTab, in folder: URL) async throws -> [LogLine] {
     await tab.recording?.value
-    let text = try String(contentsOf: folder.appending(path: "logs/t\(tab.number)-terminal-\(tab.number).jsonl"), encoding: .utf8)
+    let text = try String(
+        contentsOf: folder.appending(path: "logs/t\(tab.number)-terminal-\(tab.number).jsonl"),
+        encoding: .utf8)
     return try text.split(separator: "\n").compactMap { try LogLine.decode(String($0)) }
 }
 
@@ -219,7 +222,8 @@ private func logLines(of tab: TerminalTab, in folder: URL) async throws -> [LogL
     let fixture = WorkspaceFixture(challengeFolder: folder)
     fixture.openTabs(1)
     let tab = try #require(fixture.workspace.selectedTab)
-    fixture.terminals[0].prints("\u{1B}]133;A\u{07}% \u{1B}]133;C;cmdline_url=ls\u{07}a.txt\r\n\u{1B}]133;D;0\u{07}")
+    fixture.terminals[0].prints(
+        "\u{1B}]133;A\u{07}% \u{1B}]133;C;cmdline_url=ls\u{07}a.txt\r\n\u{1B}]133;D;0\u{07}")
     fixture.workspace.requestClose(tab)
 
     let types = try await logLines(of: tab, in: folder).map(\.event.type)
@@ -279,7 +283,11 @@ private func logLines(of tab: TerminalTab, in folder: URL) async throws -> [LogL
     fixture.workspace.requestClose(tab)
 
     let events = try await logLines(of: tab, in: folder).map(\.event)
-    try #require(events.map(\.type) == ["session_start", "command_start", "raw_chunk", "untracked", "command_end", "session_end"])
+    try #require(
+        events.map(\.type) == [
+            "session_start", "command_start", "raw_chunk", "untracked", "command_end",
+            "session_end",
+        ])
     #expect(events[2] == .rawChunk(id: "c1", output: "before\n"))
     #expect(events[3] == .untracked(id: "c1", cmd: "vim", reason: .alternateScreen))
     guard case .commandEnd("c1", 0, let output, _, _, _) = events[4] else {
@@ -297,8 +305,10 @@ private func logLines(of tab: TerminalTab, in folder: URL) async throws -> [LogL
     let fixture = WorkspaceFixture(challengeFolder: folder)
     fixture.openTabs(1)
     let tab = try #require(fixture.workspace.selectedTab)
-    let body = String(repeating: "a", count: 16_383) + "á" + String(repeating: "line\n", count: 20_000)
-    fixture.terminals[0].prints("\u{1B}]133;C;cmdline_url=ssh%20box\u{07}" + body + "\u{1B}]133;D;0\u{07}")
+    let body =
+        String(repeating: "a", count: 16_383) + "á" + String(repeating: "line\n", count: 20_000)
+    fixture.terminals[0].prints(
+        "\u{1B}]133;C;cmdline_url=ssh%20box\u{07}" + body + "\u{1B}]133;D;0\u{07}")
     fixture.workspace.requestClose(tab)
     let events = try await logLines(of: tab, in: folder).map(\.event)
     let chunks = events.compactMap { event -> String? in
@@ -319,7 +329,8 @@ private func logLines(of tab: TerminalTab, in folder: URL) async throws -> [LogL
     let folder = try temporaryChallengeFolder()
     defer { try? FileManager.default.removeItem(at: folder) }
     let terminal = FakeTerminal()
-    let workspace = ChallengeWorkspace(challengeFolder: folder, shell: "/bin/bash",
+    let workspace = ChallengeWorkspace(
+        challengeFolder: folder, shell: "/bin/bash",
         shellIntegration: shellIntegration, makeTerminal: { terminal })
     workspace.openTab()
     let tab = try #require(workspace.selectedTab)
@@ -382,8 +393,11 @@ private func logLines(of tab: TerminalTab, in folder: URL) async throws -> [LogL
     terminal.prints("after\n\u{1B}]133;D;0\u{07}")
     fixture.workspace.closeAllTabs()
     let events = try await logLines(of: tab, in: folder).map(\.event)
-    #expect(events.map(\.type) == ["session_start", "command_start", "raw_chunk", "evidence",
-        "recording_paused", "recording_resumed", "command_end", "session_end"])
+    #expect(
+        events.map(\.type) == [
+            "session_start", "command_start", "raw_chunk", "evidence",
+            "recording_paused", "recording_resumed", "command_end", "session_end",
+        ])
     #expect(events.contains(.evidence(text: "selected\n🔑")))
     #expect(!String(describing: events).contains("secret"))
     #expect(tab.lastCommand?.incomplete == true)
@@ -401,7 +415,8 @@ private func logLines(of tab: TerminalTab, in folder: URL) async throws -> [LogL
     tab.togglePause()
     terminal.prints("\u{1B}]7;file:///secret\u{07}\u{1B}]133;C;cmdline_url=secret\u{07}secret")
     tab.togglePause()
-    terminal.prints("secret\u{1B}]133;D;0\u{07}\u{1B}]133;C;cmdline_url=ok\u{07}visible\u{1B}]133;D;0\u{07}")
+    terminal.prints(
+        "secret\u{1B}]133;D;0\u{07}\u{1B}]133;C;cmdline_url=ok\u{07}visible\u{1B}]133;D;0\u{07}")
     fixture.workspace.requestClose(tab)
     let events = try await logLines(of: tab, in: folder).map(\.event)
     #expect(!String(describing: events).contains("secret"))
@@ -426,7 +441,9 @@ private func logLines(of tab: TerminalTab, in folder: URL) async throws -> [LogL
     tab.highlight(input: false)
     undo.endUndoGrouping()
     terminal.prints("\u{1B}]133;C;cmdline_url=second\u{07}b\u{1B}]133;D;0\u{07}")
-    for _ in 0..<200 where tab.lastCommand?.id != "c2" { try await Task.sleep(for: .milliseconds(5)) }
+    for _ in 0..<200 where tab.lastCommand?.id != "c2" {
+        try await Task.sleep(for: .milliseconds(5))
+    }
     #expect(tab.lastCommand?.id == "c2")
     undo.undo()
     fixture.workspace.requestClose(tab)
@@ -452,6 +469,23 @@ private func logLines(of tab: TerminalTab, in folder: URL) async throws -> [LogL
     tab.sendToFindings(notes)
     fixture.workspace.requestClose(tab)
     let events = try await logLines(of: tab, in: folder).map(\.event)
-    #expect(events.filter { $0.type == "sent_to_notes" } == [.sentToNotes(target: "c1", file: "findings.md")])
+    #expect(
+        events.filter { $0.type == "sent_to_notes" } == [
+            .sentToNotes(target: "c1", file: "findings.md")
+        ])
     #expect(try notesFixture.fileText("findings").contains("$ test\nout\n"))
+}
+
+@MainActor
+@Test func noticeDoesNotReplaceRecordingStatus() throws {
+    let fixture = WorkspaceFixture()
+    fixture.workspace.openTab()
+    defer { fixture.workspace.closeAllTabs() }
+    let tab = try #require(fixture.workspace.selectedTab)
+    tab.show("Sent to Findings")
+    #expect(tab.notice == "Sent to Findings")
+    #expect(tab.status == "Recording")
+    tab.togglePause()
+    tab.show("Test notice")
+    #expect(tab.status == "Recording paused")
 }

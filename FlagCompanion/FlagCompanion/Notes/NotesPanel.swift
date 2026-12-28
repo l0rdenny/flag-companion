@@ -10,7 +10,13 @@ struct NotesPanel: View {
         VStack(spacing: 0) {
             NoteTabBar(notes: notes)
             Divider()
-            if notes.isPreviewing {
+            if notes.openTabs.isEmpty {
+                ContentUnavailableView(
+                    "No open notes", systemImage: "note.text",
+                    description: Text("Use + to reopen a note or create one.")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if notes.isPreviewing {
                 MarkdownPreview(markdown: notes.text)
             } else {
                 TextEditor(text: $notes.text)
@@ -19,7 +25,7 @@ struct NotesPanel: View {
                     .padding(8)
             }
         }
-        .onAppear { notes.load() }
+        .onAppear { notes.reloadFromDisk() }
         .onDisappear { notes.saveNow() }
         // Save before leaving the app and reread on return, so edits in Obsidian show up.
         .onChange(of: scenePhase) { _, phase in

@@ -9,29 +9,42 @@ struct NoteTabBar: View {
     @State private var typedName = ""
     @State private var tabToRemove: String?
 
+    @Environment(\.appTheme) private var theme
+
     var body: some View {
         HStack(spacing: 4) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(notes.tabs, id: \.self) { tab in
-                        NoteTabButton(
-                            tab: tab, notes: notes, prompt: $prompt, typedName: $typedName,
-                            tabToRemove: $tabToRemove)
+            WorkspaceTabs(
+                ids: notes.openTabs, selection: notes.selectedTab,
+                title: { $0.capitalized }, select: notes.select
+            ) { tab in
+                NoteTabButton(
+                    tab: tab, notes: notes, prompt: $prompt, typedName: $typedName,
+                    tabToRemove: $tabToRemove)
+            } add: {
+                if notes.reopenableTabs.isEmpty {
+                    Button("New Note Tab", systemImage: "plus", action: newNote)
+                        .help("New note tab")
+                } else {
+                    Menu {
+                        Button("New Note Tab…", action: newNote)
+                        Section("Reopen note") {
+                            ForEach(notes.reopenableTabs, id: \.self) { tab in
+                                Button(tab.capitalized) { notes.select(tab) }
+                            }
+                        }
+                    } label: {
+                        Label("New or reopen note", systemImage: "plus")
                     }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .help("New or reopen note")
                 }
             }
-            Button("New Note Tab", systemImage: "plus") {
-                typedName = ""
-                prompt = .add
-            }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderless)
-            .help("New note tab")
-            PreviewToggle(notes: notes)
+            PreviewToggle(notes: notes).disabled(notes.openTabs.isEmpty)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        .background(.bar)
+        .background(theme.surface)
         .alert(prompt?.title ?? "", isPresented: promptBinding, presenting: prompt) { shown in
             TextField("Name", text: $typedName)
             Button(shown.actionTitle) { apply(shown) }
@@ -45,6 +58,11 @@ struct NoteTabBar: View {
         } message: { _ in
             Text("The tab’s note file goes to the Trash, where you can still recover it.")
         }
+    }
+
+    private func newNote() {
+        typedName = ""
+        prompt = .add
     }
 
     private func apply(_ shown: NoteTabPrompt) {
@@ -91,27 +109,30 @@ private struct NoteTabButton: View {
     @Binding var tabToRemove: String?
 
     var body: some View {
-        Button(tab.capitalized) { notes.select(tab) }
-            .buttonStyle(.borderless)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(
-                notes.selectedTab == tab
-                    ? AnyShapeStyle(.selection.opacity(0.35)) : AnyShapeStyle(.clear),
-                in: RoundedRectangle(cornerRadius: 6)
-            )
-            .background(tab == "findings" && notes.findingsFlash ? Color.accentColor.opacity(0.4) : .clear,
-                in: RoundedRectangle(cornerRadius: 6))
-            .animation(.easeInOut(duration: 0.15), value: notes.findingsFlash)
-            .contextMenu {
-                if notes.isCustomTab(tab) {
-                    Button("Rename…") {
-                        typedName = tab
-                        prompt = .rename(tab)
-                    }
-                    Button("Move to Trash…", role: .destructive) { tabToRemove = tab }
-                }
+        WorkspaceTab(
+            name: tab.capitalized, selected: notes.selectedTab == tab,
+            flashing: tab == "findings" && notes.findingsFlash,
+            close: { notes.closeTab(tab) }
+        ) {
+            Button {
+                notes.select(tab)
+            } label: {
+                Text(tab.capitalized)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+        }
+        .animation(.easeInOut(duration: 0.15), value: notes.findingsFlash)
+        .contextMenu {
+            if notes.isCustomTab(tab) {
+                Button("Rename…") {
+                    typedName = tab
+                    prompt = .rename(tab)
+                }
+                Button("Move to Trash…", role: .destructive) { tabToRemove = tab }
+            }
+        }
     }
 }
 

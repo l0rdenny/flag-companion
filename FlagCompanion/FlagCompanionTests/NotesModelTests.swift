@@ -133,12 +133,15 @@ struct NotesFixture {
     notes.text = "hello"
     notes.select("findings")
     #expect(notes.hasUnsavedChanges && notes.selectedTab == "context")
-    let workspace = ChallengeWorkspace(challengeFolder: folder, budget: budget, shellIntegration: nil)
+    let workspace = ChallengeWorkspace(
+        challengeFolder: folder, budget: budget, shellIntegration: nil)
     workspace.expandStorage(using: f.library)
     notes.saveNow()
     #expect(try f.fileText("context") == "hello")
     f.library.reload()
-    #expect(f.library.challenge(at: folder)?.metadata.storageLimitBytes == 4 + StorageBudget.defaultLimit)
+    #expect(
+        f.library.challenge(at: folder)?.metadata.storageLimitBytes == 4
+            + StorageBudget.defaultLimit)
     #expect(f.library.challenge(at: other.folder)?.metadata.storageLimitBytes == nil)
     notes.text = "é"
     notes.saveNow()
@@ -157,7 +160,10 @@ struct NotesFixture {
     #expect(notes.appendFinding(command))
     #expect(!notes.hasUnsavedChanges)
     #expect(try fixture.fileText("findings") == notes.text)
-    #expect(MarkdownBlocks.parse(notes.text) == [.paragraph("draft"), .code("$ cat test\nfirst\n```\nlast")])
+    #expect(
+        MarkdownBlocks.parse(notes.text) == [
+            .paragraph("draft"), .code("$ cat test\nfirst\n```\nlast"),
+        ])
     notes.select("context")
     notes.text = "keep this draft"
     #expect(notes.appendFinding(command))
@@ -174,4 +180,61 @@ struct NotesFixture {
     command.append(String(repeating: "b", count: 65536) + "tail")
     #expect(command.markdown.contains("bytes omitted"))
     #expect(command.markdown.contains("tail"))
+}
+
+@MainActor
+@Test func backSavesNotesAndStaysInChallengeIfSavingFails() throws {
+    let f = try NotesFixture()
+    defer { f.cleanUp() }
+    let folder = f.challenge.folder
+    let budget = StorageBudget(folder: folder, limit: 4)
+    let notes = NotesModel(challengeFolder: folder, library: f.library, budget: budget)
+    let workspace = ChallengeWorkspace(
+        challengeFolder: folder, budget: budget, notes: notes, shellIntegration: nil)
+    notes.text = "too long"
+    workspace.requestLeave()
+    #expect(!workspace.isLeaving)
+    #expect(notes.hasUnsavedChanges)
+    notes.text = "ok"
+    workspace.requestLeave()
+    #expect(workspace.isLeaving)
+    #expect(try f.fileText("context") == "ok")
+}
+
+@MainActor
+@Test func closingNoteTabsSavesAndReopensWithoutRemovingFiles() throws {
+    let fixture = try NotesFixture()
+    defer { fixture.cleanUp() }
+    let notes = fixture.makeNotes()
+    notes.addTab(named: "tools")
+    notes.text = "my commands"
+    notes.closeTab("context")
+    #expect(notes.selectedTab == "tools")
+    notes.closeTab("tools")
+    #expect(notes.selectedTab == "findings")
+    #expect(try fixture.fileText("tools") == "my commands")
+    notes.closeTab("findings")
+    #expect(notes.openTabs.isEmpty)
+    #expect(notes.reopenableTabs == ["context", "findings", "tools"])
+    notes.select("tools")
+    #expect(notes.openTabs == ["tools"])
+    #expect(notes.text == "my commands")
+    notes.select("context")
+    #expect(notes.selectedTab == "context")
+    #expect(notes.reopenableTabs == ["findings"])
+}
+
+@MainActor
+@Test func closingUnsavedNoteStaysOpenOnFailure() throws {
+    let fixture = try NotesFixture()
+    defer { fixture.cleanUp() }
+    let folder = fixture.challenge.folder
+    let notes = NotesModel(
+        challengeFolder: folder, library: fixture.library,
+        budget: StorageBudget(folder: folder, limit: 4))
+    notes.text = "does not fit"
+    notes.closeTab("context")
+    #expect(notes.selectedTab == "context")
+    #expect(notes.openTabs == ["context", "findings"])
+    #expect(notes.hasUnsavedChanges)
 }

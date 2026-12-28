@@ -1,10 +1,8 @@
 import SwiftUI
 
-/// Terminal tab commands for the challenge window in front, with the shortcuts
-/// from the spec. They are disabled when the library window is in front.
+/// Terminal commands are available only while a challenge is visible.
 struct ChallengeCommands: Commands {
     @FocusedValue(\.challengeWorkspace) private var workspace
-    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         CommandGroup(after: .newItem) {
@@ -13,7 +11,7 @@ struct ChallengeCommands: Commands {
                 .keyboardShortcut("t")
                 .disabled(workspace == nil)
             // Listed before the system "Close" item, so ⌘W closes the tab while a
-            // challenge window is in front and the window otherwise.
+            // challenge is visible and the window otherwise.
             Button("Close Tab") { workspace?.requestCloseSelectedTab() }
                 .keyboardShortcut("w")
                 .disabled(workspace?.selectedTab == nil)
@@ -26,14 +24,12 @@ struct ChallengeCommands: Commands {
             }
         }
         CommandMenu("Terminal") {
-            RecordingButtons(tab: workspace?.selectedTab, notes: workspace?.notes, menu: true)
+            RecordingButtons(tab: workspace?.selectedTab, notes: workspace?.notes)
         }
         CommandGroup(after: .windowArrangement) {
-            // From a challenge window this also closes it; from the library it just shows it.
-            Button("Back to Library") {
-                if let workspace { workspace.requestLeave() } else { openWindow(id: "library") }
-            }
-            .keyboardShortcut("[")
+            Button("Back to Library") { workspace?.requestLeave() }
+                .keyboardShortcut("[")
+                .disabled(workspace == nil)
         }
     }
 }

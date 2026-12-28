@@ -1,39 +1,6 @@
 import ChallengeLibrary
 import SwiftUI
 
-/// New CTF and New Challenge buttons in the window toolbar.
-struct LibraryToolbar: ToolbarContent {
-    let model: LibraryModel
-
-    var body: some ToolbarContent {
-        ToolbarItemGroup {
-            Button("New CTF", systemImage: "folder.badge.plus") {
-                model.activeSheet = .newCTF
-            }
-            .help("New CTF (⇧⌘N)")
-            Button("New Challenge", systemImage: "plus") {
-                model.activeSheet = .newChallenge(ctfFolder: nil)
-            }
-            .help("New Challenge (⌘N)")
-            .disabled(!model.canCreateChallenge)
-        }
-    }
-}
-
-struct EmptyLibraryView: View {
-    let model: LibraryModel
-
-    var body: some View {
-        ContentUnavailableView {
-            Label("No CTFs Yet", systemImage: "flag")
-        } description: {
-            Text("Create a CTF to start. Each one becomes a folder in \(model.rootFolder.path).")
-        } actions: {
-            Button("New CTF") { model.activeSheet = .newCTF }
-        }
-    }
-}
-
 /// Lists metadata files the scan could not read, so a broken file is visible
 /// instead of the CTF or challenge silently disappearing.
 struct LibraryProblemsBar: View {
@@ -59,28 +26,49 @@ struct LibraryProblemsBar: View {
 
 /// File menu items for the library, with the shortcuts from the spec.
 struct LibraryCommands: Commands {
+    @Environment(\.openWindow) private var openWindow
+    @FocusedValue(\.challengeWorkspace) private var workspace
     let model: LibraryModel
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New CTF…") { model.activeSheet = .newCTF }
-                .keyboardShortcut("n", modifiers: [.command, .shift])
-            Button("New Challenge…") { model.activeSheet = .newChallenge(ctfFolder: nil) }
-                .keyboardShortcut("n")
-                .disabled(!model.canCreateChallenge)
+            Button("New CTF") {
+                beginCreation(.ctf)
+            }
+            .keyboardShortcut("n", modifiers: [.command, .shift])
+            Button("New Challenge") {
+                let selected = model.selectedChallengeFolder?.deletingLastPathComponent()
+                if let folder = selected ?? model.scan.ctfs.first?.folder {
+                    beginCreation(.challenge(folder))
+                }
+            }
+            .keyboardShortcut("n")
+            .disabled(!model.canCreateChallenge)
             Divider()
             Button("Open Root Folder in Finder") { model.openRootFolderInFinder() }
                 .keyboardShortcut("o", modifiers: [.command, .shift])
             Button("Choose Root Folder…") { model.chooseRootFolder() }
+                .disabled(model.activeChallengeFolder != nil)
         }
         CommandMenu("Challenge") {
             Button("Mark as Solved and Record Flag…") { model.beginRecordingFlag() }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
-                .disabled(model.selectedChallenge == nil)
+                .disabled(model.activeChallengeFolder != nil || model.selectedChallenge == nil)
             Divider()
             Button("Move to Trash…") { model.beginTrashingSelectedChallenge() }
                 .keyboardShortcut(.delete, modifiers: .command)
-                .disabled(model.selectedChallenge == nil)
+                .disabled(model.activeChallengeFolder != nil || model.selectedChallenge == nil)
         }
+    }
+
+    private func beginCreation(_ target: LibraryCreation) {
+        if model.activeChallengeFolder != nil {
+            guard let workspace else { return }
+            workspace.requestLeave()
+            guard workspace.isLeaving else { return }
+        } else {
+            openWindow(id: "library")
+        }
+        model.creation = target
     }
 }

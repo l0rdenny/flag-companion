@@ -34,6 +34,24 @@ public final class SwiftTermTerminal: TerminalEmulating {
         }
     }
 
+    /// Repaint the existing terminal without touching its PTY or scrollback.
+    public func applyColors(
+        background: NSColor, foreground: NSColor, cursor: NSColor,
+        selection: NSColor, ansi: [UInt32]
+    ) {
+        terminalView.nativeBackgroundColor = background
+        terminalView.nativeForegroundColor = foreground
+        terminalView.caretColor = cursor
+        terminalView.selectedTextBackgroundColor = selection
+        terminalView.installColors(
+            ansi.map { rgb in
+                SwiftTerm.Color(
+                    red8: UInt16(rgb >> 16 & 255), green8: UInt16(rgb >> 8 & 255),
+                    blue8: UInt16(rgb & 255))
+            })
+        terminalView.needsDisplay = true
+    }
+
     public var hasRunningCommand: Bool {
         guard let process = terminalView.process, process.running, process.childfd >= 0 else {
             return false

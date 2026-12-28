@@ -4,7 +4,7 @@ import LogStore
 import Observation
 import TerminalKit
 
-/// One terminal tab in a challenge window. The name is editable; the number
+/// One terminal tab in a challenge workspace. The name is editable; the number
 /// stays fixed, because the spec names log files `t<N>-<name>.jsonl`, and it
 /// is never reused within the challenge, so every session has its own file.
 @Observable
@@ -94,7 +94,8 @@ final class ChallengeWorkspace {
         self.notes = notes
         self.budget = budget ?? StorageBudget(folder: challengeFolder)
         self.nextTabNumber = LogFiles.nextTerminalNumber(
-            in: challengeFolder.appending(path: ChallengeSubfolder.logs.rawValue, directoryHint: .isDirectory))
+            in: challengeFolder.appending(
+                path: ChallengeSubfolder.logs.rawValue, directoryHint: .isDirectory))
         self.shell = shell
         self.shellIntegration = shellIntegration
         self.makeTerminal = makeTerminal
@@ -118,7 +119,8 @@ final class ChallengeWorkspace {
         tab.recording = SessionRecording.start(
             tabNumber: tab.number, output: tab.terminal.output, logFile: logFile(for: tab),
             sessionStart: sessionStart(for: tab),
-            budget: budget, onFailure: { [weak self] in
+            budget: budget,
+            onFailure: { [weak self] in
                 tab.writeFailed = true
                 tab.show("Log write failed")
                 self?.recordingFailed = true
@@ -160,9 +162,10 @@ final class ChallengeWorkspace {
         selectedTabID = tabs[index].id
     }
 
-    /// Goes back to the library and closes this window (the Library button, ⌘[).
-    /// Each tab still running a program asks first; cancelling one keeps the window.
+    /// Keep the challenge visible if a note cannot be saved or the user cancels.
     func requestLeave() {
+        notes?.saveNow()
+        guard notes?.hasUnsavedChanges != true else { return }
         for tab in tabs where tab.terminal.hasRunningCommand {
             guard confirmClosingRunningTab(tab) else { return }
         }
@@ -184,15 +187,18 @@ final class ChallengeWorkspace {
     /// the tab later does not rename the file.
     private func logFile(for tab: TerminalTab) -> URL {
         let name = (try? Slug(tab.name).value) ?? "terminal"
-        return challengeFolder.appending(path: ChallengeSubfolder.logs.rawValue, directoryHint: .isDirectory)
-            .appending(path: "t\(tab.number)-\(name).jsonl")
+        return challengeFolder.appending(
+            path: ChallengeSubfolder.logs.rawValue, directoryHint: .isDirectory
+        )
+        .appending(path: "t\(tab.number)-\(name).jsonl")
     }
 
     private func sessionStart(for tab: TerminalTab) -> SessionStart {
         SessionStart(
             term: "t\(tab.number)", tabName: tab.name, shell: shell,
             cwd: (filesFolder.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath,
-            host: Self.hostName, appVersion: Self.appVersion, integration: shellIntegration != nil && URL(filePath: shell).lastPathComponent == "zsh")
+            host: Self.hostName, appVersion: Self.appVersion,
+            integration: shellIntegration != nil && URL(filePath: shell).lastPathComponent == "zsh")
     }
 
     /// The Mac's network name, such as `MacBook-Pro-67`, the same one zsh
@@ -205,7 +211,8 @@ final class ChallengeWorkspace {
     }()
 
     private static let appVersion =
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        ?? "unknown"
 
     private func remove(_ tab: TerminalTab) {
         guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }

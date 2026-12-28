@@ -11,11 +11,25 @@ When you come back to a challenge, it can be hard to tell which command produced
 ## Try a local session
 
 1. Create a CTF and a challenge. The library defaults to `~/CTFs`. Use **File → Choose Root Folder…** to change it.
-2. Open the challenge with Return or a double-click. Each terminal starts in the challenge’s `files/` folder. Use ⌘T to open another tab.
+2. Use **Create & Open** for a new challenge. Open an existing challenge with Return or a double-click. Each terminal starts in the challenge’s `files/` folder. Use ⌘T to open another tab.
 3. With zsh, run `pwd` and `false`. Write a note in **Findings** and close the tab with ⌘W.
 4. In the library, choose **Show in Finder** from the challenge’s context menu. Check `notes/findings.md` and the new file in `logs/`. With shell integration working, the two commands should have exit codes 0 and 1.
 
 You can preview Markdown, add custom note tabs and record a flag from the library. The screenshot gallery and setup assistant are still planned. See the [v0.1 backlog](docs/spec-v0.1.md#v01-backlog).
+
+## Library and appearance
+
+Opening a challenge replaces the library in the same window. Use the back arrow or ⌘[ to return to the library. This saves notes and ends the challenge’s terminal sessions, asking first if a command is running.
+
+The library groups challenges by CTF and category. Click a folder to expand it, use **New Challenge** beside its name, or search by CTF, challenge name or category. Return in search opens the first visible match. The three most recently opened challenges in this library have one-click shortcuts. The app keeps the most recent 30 paths for those shortcuts and separately remembers the last opening time for each challenge in local preferences. A dash means no timestamp is available, including for older sessions.
+
+**New CTF** opens an inline form and takes you straight to the first challenge form after creation. Use the category menu for custom categories and optional points. Press Return to create or Escape to cancel.
+
+Open **Settings** (⌘,) to choose from ten dark themes. Flag Companion is the default. Turn off **Sync terminal with app** to choose a separate terminal palette. Switching themes updates open tabs without restarting the shell.
+
+The **+** after the last tab adds a terminal or note. When tabs overflow, scroll horizontally or use the down chevron to choose any open tab. Wider panels also show arrows for scrolling one tab at a time without changing the selection. Closing a note with **×** saves it and hides its tab for this session. Choose **+** to reopen it. To delete a custom note, right-click its tab and choose **Move to Trash**.
+
+Use **Notes** (⌥⌘0) to hide or show the notes pane. **Send to Findings** also works while the pane is hidden. The ellipsis menu holds the highlight and selection actions.
 
 ## What Flag Companion records
 

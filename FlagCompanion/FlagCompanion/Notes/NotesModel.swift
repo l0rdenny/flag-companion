@@ -30,7 +30,10 @@ final class NotesModel {
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
     private let logger = Logger(subsystem: "FlagCompanion", category: "Notes")
 
-    init(challengeFolder: URL, library: LibraryModel, budget: StorageBudget? = nil, saveDelay: Duration = .seconds(1)) {
+    init(
+        challengeFolder: URL, library: LibraryModel, budget: StorageBudget? = nil,
+        saveDelay: Duration = .seconds(1)
+    ) {
         self.challengeFolder = challengeFolder
         self.library = library
         self.budget = budget
@@ -42,14 +45,34 @@ final class NotesModel {
         return ChallengeNotes.noteTabs(of: challenge.metadata)
     }
 
+    // Closing a tab only hides it for this workspace. Trashing is a separate action.
+    private var closedTabs: Set<String> = []
+    var openTabs: [String] { tabs.filter { !closedTabs.contains($0) } }
+    var reopenableTabs: [String] { tabs.filter { closedTabs.contains($0) } }
+
+    func closeTab(_ tab: String) {
+        let visible = openTabs
+        guard let index = visible.firstIndex(of: tab) else { return }
+        if tab == selectedTab {
+            if visible.count > 1 {
+                select(visible[index + 1 < visible.count ? index + 1 : index - 1])
+            } else {
+                saveNow()
+            }
+            guard !hasUnsavedChanges else { return }
+        }
+        closedTabs.insert(tab)
+    }
+
     var hasUnsavedChanges: Bool { text != savedText }
 
     func isCustomTab(_ tab: String) -> Bool { !ChallengeNotes.fixedNoteTabs.contains(tab) }
 
     func select(_ tab: String) {
-        guard tab != selectedTab else { return }
+        guard tabs.contains(tab), tab != selectedTab || closedTabs.contains(tab) else { return }
         saveNow()
         guard !hasUnsavedChanges else { return }
+        closedTabs.remove(tab)
         selectedTab = tab
         load()
     }
@@ -70,7 +93,9 @@ final class NotesModel {
     /// not saved yet wins, so returning to the app never discards typing.
     func reloadFromDisk() {
         guard !hasUnsavedChanges else { return }
-        if !tabs.contains(selectedTab) { selectedTab = ChallengeNotes.fixedNoteTabs[0] }
+        closedTabs.formIntersection(tabs)
+        guard !openTabs.isEmpty else { return }
+        if !openTabs.contains(selectedTab), let first = openTabs.first { selectedTab = first }
         load()
     }
 
@@ -99,12 +124,14 @@ final class NotesModel {
         guard let challenge else { return false }
         do {
             let tab = "findings"
-            let before = selectedTab == tab && hasUnsavedChanges
+            let before =
+                selectedTab == tab && hasUnsavedChanges
                 ? text : try ChallengeNotes.read(tab: tab, of: challenge)
             let updated = before + (before.isEmpty ? "" : "\n\n") + command.markdown
             let save = { try ChallengeNotes.write(updated, tab: tab, of: challenge) }
             if let budget {
-                try budget.replaceNote(at: ChallengeNotes.noteFile(tab: tab, of: challenge),
+                try budget.replaceNote(
+                    at: ChallengeNotes.noteFile(tab: tab, of: challenge),
                     bytes: updated.utf8.count, save: save)
             } else {
                 try save()
@@ -179,6 +206,8 @@ extension NotesModel {
             let tabToOpen = try change(&changed)
             library.reload()
             budget?.refresh()
+            closedTabs.formIntersection(tabs)
+            closedTabs.remove(tabToOpen)
             selectedTab = tabToOpen
             load()
         } catch {
