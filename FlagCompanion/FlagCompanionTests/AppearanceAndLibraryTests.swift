@@ -1,3 +1,4 @@
+import AppKit
 import ChallengeLibrary
 import Foundation
 import Testing
@@ -180,4 +181,18 @@ import Testing
     #expect(reopened.rootFolder.path == root.path)
     #expect(!RecordingPreferences(defaults).recordOutput)
     #expect(RecordingPreferences(defaults).startPaused)
+}
+
+@MainActor
+@Test func terminalFontUsesInstalledFixedPitchFamiliesAndSafeFallback() {
+    let fallback = TerminalFont(family: "Missing-\(UUID())", size: 17).resolved
+    #expect(fallback == NSFont.monospacedSystemFont(ofSize: 17, weight: .regular))
+    #expect(TerminalFont(family: "", size: -1).resolved.pointSize == 9)
+    #expect(TerminalFont(family: "", size: 100).resolved.pointSize == 32)
+    #expect(!TerminalFont.families.isEmpty)
+    for family in TerminalFont.families {
+        let font = TerminalFont(family: family, size: 15).resolved
+        #expect(font.isFixedPitch)
+        #expect(font.pointSize == 15)
+    }
 }

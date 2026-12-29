@@ -49,6 +49,11 @@ public final class SwiftTermTerminal: TerminalEmulating {
         }
     }
 
+    public func applyFont(_ font: NSFont) {
+        guard terminalView.font != font else { return }
+        terminalView.font = font
+    }
+
     /// Repaint the existing terminal without touching its PTY or scrollback.
     public func applyColors(
         background: NSColor, foreground: NSColor, cursor: NSColor,

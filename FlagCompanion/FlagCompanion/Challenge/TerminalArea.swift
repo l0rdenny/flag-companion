@@ -77,11 +77,19 @@ private struct TerminalHost: NSViewRepresentable {
     let isActive: Bool
     @Environment(\.terminalTheme) private var theme
 
+    @AppStorage("appearance.fontFamily") private var family = ""
+    @AppStorage("appearance.fontSize") private var size = 13
+
     func makeNSView(context: Context) -> NSView {
         terminal.view
     }
 
     func updateNSView(_ view: NSView, context: Context) {
+        let font = TerminalFont(family: family, size: size)
+        if context.coordinator.font != font, let swiftTerm = terminal as? SwiftTermTerminal {
+            swiftTerm.applyFont(font.resolved)
+            context.coordinator.font = font
+        }
         if context.coordinator.theme != theme, let swiftTerm = terminal as? SwiftTermTerminal {
             let palette = theme.palette
             swiftTerm.applyColors(
@@ -104,6 +112,7 @@ private struct TerminalHost: NSViewRepresentable {
     func makeCoordinator() -> FocusTracker { FocusTracker() }
 
     final class FocusTracker {
+        var font: TerminalFont?
         var theme: AppTheme?
         var wasActive = false
     }

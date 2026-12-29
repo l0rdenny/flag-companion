@@ -172,7 +172,32 @@ struct PrimaryActionStyle: ButtonStyle {
     }
 }
 
+struct TerminalFont: Equatable {
+    static let sizeRange = 9...32
+    let family: String
+    let size: Int
+
+    private static func fixedPitch(_ family: String, size: CGFloat) -> NSFont? {
+        guard !family.isEmpty,
+              let font = NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: size),
+              font.isFixedPitch else { return nil }
+        return font
+    }
+
+    static let families = NSFontManager.shared.availableFontFamilies.filter {
+        fixedPitch($0, size: 13) != nil
+    }.sorted()
+
+    var resolved: NSFont {
+        let points = CGFloat(min(max(size, Self.sizeRange.lowerBound), Self.sizeRange.upperBound))
+        return Self.fixedPitch(family, size: points)
+            ?? .monospacedSystemFont(ofSize: points, weight: .regular)
+    }
+}
+
 struct AppearanceSettings: View {
+    @AppStorage("appearance.fontFamily") private var family = ""
+    @AppStorage("appearance.fontSize") private var size = 13
     @AppStorage("appearance.app") private var app: AppTheme = .companion
     @AppStorage("appearance.terminal") private var terminal: AppTheme = .companion
     @AppStorage("appearance.sync") private var sync = true
@@ -180,7 +205,23 @@ struct AppearanceSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Label("Appearance", systemImage: "paintpalette").font(.title2.bold())
-            ThemePicker(app: $app, terminal: $terminal, sync: $sync)
+            HStack(spacing: 16) {
+                Picker("Terminal font", selection: $family) {
+                    Text("System Mono").tag("")
+                    if !family.isEmpty && !TerminalFont.families.contains(family) {
+                        Text("\(family) (unavailable)").tag(family)
+                    }
+                    ForEach(TerminalFont.families, id: \.self) { Text($0).tag($0) }
+                }
+                Stepper("\(size) pt", value: $size, in: TerminalFont.sizeRange)
+                    .monospacedDigit()
+                Button("Reset Font") {
+                    family = ""
+                    size = 13
+                }
+            }
+            ThemePicker(app: $app, terminal: $terminal, sync: $sync,
+                        previewFont: TerminalFont(family: family, size: size).resolved)
         }
         .padding(22)
         .frame(width: 690)
