@@ -167,3 +167,14 @@ private final class ProcessEvents: @preconcurrency LocalProcessTerminalViewDeleg
     func setTerminalTitle(source: LocalProcessTerminalView, title: String) {}
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
 }
+
+extension SwiftTermTerminal: TerminalScreen {
+    public func find(_ text: String, backwards: Bool) -> Bool {
+        guard !text.isEmpty else { return false }
+        return backwards ? terminalView.findPrevious(text) : terminalView.findNext(text)
+    }
+
+    public func endSearch() {
+        terminalView.clearSearch()
+    }
+}

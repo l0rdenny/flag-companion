@@ -12,6 +12,14 @@ struct TerminalArea: View {
     var body: some View {
         VStack(spacing: 0) {
             TerminalTabBar(workspace: workspace)
+            if let request = workspace.searchRequest, let screen = workspace.selectedScreen,
+               let tab = workspace.selectedTab {
+                TerminalFindBar(screen: screen, request: request) {
+                    workspace.searchRequest = nil
+                    tab.terminal.focus()
+                }
+                .id(tab.id)
+            }
             Divider()
             ZStack {
                 ForEach(workspace.tabs) { tab in
@@ -129,5 +137,45 @@ private struct TerminalScrollbar: View {
                 fraction: state.fraction, progress: state.progress, color: color,
                 scroll: terminal.scroll)
         }
+    }
+}
+
+private struct TerminalFindBar: View {
+    let screen: any TerminalScreen
+    let request: UUID
+    let close: () -> Void
+    @State private var query = ""
+    @State private var missing = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack {
+            TextField("Find in terminal", text: $query)
+                .focused($focused)
+                .onSubmit { find(backwards: false) }
+                .onChange(of: query) {
+                    screen.endSearch()
+                    missing = false
+                }
+            if missing { Text("No match").foregroundStyle(.secondary) }
+            ControlGroup {
+                Button("Previous", systemImage: "chevron.up") { find(backwards: true) }
+                    .keyboardShortcut("g", modifiers: [.command, .shift])
+                Button("Next", systemImage: "chevron.down") { find(backwards: false) }
+                    .keyboardShortcut("g")
+            }
+            .labelStyle(.iconOnly)
+            .disabled(query.isEmpty)
+            Button("Done", action: close)
+        }
+        .padding(8)
+        .onChange(of: request, initial: true) { focused = true }
+        .onExitCommand(perform: close)
+        .onDisappear { screen.endSearch() }
+    }
+
+    private func find(backwards: Bool) {
+        guard !query.isEmpty else { return }
+        missing = !screen.find(query, backwards: backwards)
     }
 }

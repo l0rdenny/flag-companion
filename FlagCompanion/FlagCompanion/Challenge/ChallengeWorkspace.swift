@@ -69,7 +69,14 @@ final class ChallengeWorkspace {
 
     @ObservationIgnored private let preferences: UserDefaults
     private(set) var tabs: [TerminalTab] = []
-    var selectedTabID: TerminalTab.ID?
+    var searchRequest: UUID?
+    var selectedTabID: TerminalTab.ID? {
+        didSet {
+            if selectedTabID != oldValue { searchRequest = nil }
+        }
+    }
+
+    var selectedScreen: (any TerminalScreen)? { selectedTab?.terminal as? any TerminalScreen }
     /// Set when the user goes back to the library; the window then closes itself.
     private(set) var isLeaving = false
 

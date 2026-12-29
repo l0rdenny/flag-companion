@@ -534,3 +534,13 @@ private func logLines(of tab: TerminalTab, in folder: URL) async throws -> [LogL
         .recordingPaused, .recordingResumed, .rawChunk(id: nil, output: "visible")
     ])
 }
+
+@MainActor
+@Test func switchingTabsDismissesTerminalSearch() {
+    let fixture = WorkspaceFixture()
+    fixture.openTabs(2)
+    fixture.workspace.searchRequest = UUID()
+    fixture.workspace.selectTab(atPosition: 0)
+    #expect(fixture.workspace.searchRequest == nil)
+    fixture.workspace.closeAllTabs()
+}

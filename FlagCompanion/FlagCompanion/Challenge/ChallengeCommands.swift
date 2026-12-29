@@ -1,5 +1,6 @@
 import ChallengeLibrary
 import SwiftUI
+import TerminalKit
 
 /// Terminal commands are available only while a challenge is visible.
 struct ChallengeCommands: Commands {
@@ -51,6 +52,11 @@ struct ChallengeCommands: Commands {
             Button("Show Screenshots") { showNoteTab(ChallengeNotes.screenshotsTab) }
                 .keyboardShortcut("3", modifiers: [.command, .option])
                 .disabled(workspace?.notes == nil)
+        }
+        CommandGroup(after: .pasteboard) {
+            Button("Find in Terminal…") { workspace?.searchRequest = UUID() }
+                .keyboardShortcut("f")
+                .disabled(workspace?.selectedScreen == nil)
         }
         CommandMenu("Terminal") {
             RecordingButtons(tab: workspace?.selectedTab, notes: workspace?.notes)
