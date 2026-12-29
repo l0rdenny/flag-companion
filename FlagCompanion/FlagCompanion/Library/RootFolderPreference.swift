@@ -19,3 +19,18 @@ nonisolated enum RootFolderPreference {
         defaults.set(folder.path, forKey: defaultsKey)
     }
 }
+
+nonisolated struct RecordingPreferences {
+    var recordOutput: Bool
+    var startPaused: Bool
+
+    init(_ defaults: UserDefaults = .standard) {
+        recordOutput = defaults.object(forKey: "recording.output") as? Bool ?? true
+        startPaused = defaults.bool(forKey: "recording.startPaused")
+    }
+
+    func save(to defaults: UserDefaults) {
+        defaults.set(recordOutput, forKey: "recording.output")
+        defaults.set(startPaused, forKey: "recording.startPaused")
+    }
+}

@@ -67,6 +67,7 @@ final class ChallengeWorkspace {
         }
     }
 
+    @ObservationIgnored private let preferences: UserDefaults
     private(set) var tabs: [TerminalTab] = []
     var selectedTabID: TerminalTab.ID?
     /// Set when the user goes back to the library; the window then closes itself.
@@ -84,6 +85,7 @@ final class ChallengeWorkspace {
         challengeFolder: URL,
         budget: StorageBudget? = nil,
         notes: NotesModel? = nil,
+        preferences: UserDefaults = .standard,
         shell: String = UserShell.path(),
         shellIntegration: URL? = InstalledShellIntegration.folder,
         makeTerminal: @escaping @MainActor () -> any TerminalEmulating = { SwiftTermTerminal() },
@@ -96,6 +98,7 @@ final class ChallengeWorkspace {
         self.nextTabNumber = LogFiles.nextTerminalNumber(
             in: challengeFolder.appending(
                 path: ChallengeSubfolder.logs.rawValue, directoryHint: .isDirectory))
+        self.preferences = preferences
         self.shell = shell
         self.shellIntegration = shellIntegration
         self.makeTerminal = makeTerminal
@@ -117,6 +120,8 @@ final class ChallengeWorkspace {
 
     func openTab() {
         let tab = TerminalTab(number: nextTabNumber, terminal: makeTerminal())
+        let policy = RecordingPreferences(preferences)
+        tab.isPaused = policy.startPaused
         nextTabNumber += 1
         // `exit` in the shell closes its tab, like macOS Terminal.
         tab.terminal.onExit = { [weak self, weak tab] in
@@ -125,7 +130,7 @@ final class ChallengeWorkspace {
         tab.recording = SessionRecording.start(
             tabNumber: tab.number, output: tab.terminal.output, logFile: logFile(for: tab),
             sessionStart: sessionStart(for: tab),
-            budget: budget,
+            budget: budget, policy: policy,
             onFailure: { [weak self] in
                 tab.writeFailed = true
                 tab.show("Log write failed")

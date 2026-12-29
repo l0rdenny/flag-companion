@@ -505,3 +505,32 @@ private func logLines(of tab: TerminalTab, in folder: URL) async throws -> [LogL
     workspace.selectTab(atPosition: 1)
     #expect(workspace.selectedTabID == ids[0])
 }
+
+@MainActor
+@Test func newTabStartsPausedBeforeFirstBytes() async throws {
+    let folder = try temporaryChallengeFolder()
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer {
+        defaults.removePersistentDomain(forName: suite)
+        try? FileManager.default.removeItem(at: folder)
+    }
+    var policy = RecordingPreferences(defaults)
+    policy.startPaused = true
+    policy.save(to: defaults)
+    let terminal = FakeTerminal()
+    let workspace = ChallengeWorkspace(
+        challengeFolder: folder, preferences: defaults, shellIntegration: nil,
+        makeTerminal: { terminal })
+    workspace.openTab()
+    let tab = try #require(workspace.selectedTab)
+    #expect(tab.isPaused)
+    terminal.prints("private")
+    tab.togglePause()
+    terminal.prints("visible")
+    workspace.requestClose(tab)
+    let lines = try await logLines(of: tab, in: folder)
+    #expect(lines.dropFirst().dropLast().map(\.event) == [
+        .recordingPaused, .recordingResumed, .rawChunk(id: nil, output: "visible")
+    ])
+}

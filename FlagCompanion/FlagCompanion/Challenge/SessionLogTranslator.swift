@@ -39,6 +39,7 @@ nonisolated struct SessionLogTranslator {
     private var pendingSince: Date?
     /// When the last pending piece arrived, to tell when output went quiet.
     private var lastRawTime: Date?
+    var recordOutput = true
 
     /// The log events for `stamped`, in order: pending output first, when
     /// it has to be written now, then the event itself.
@@ -54,7 +55,7 @@ nonisolated struct SessionLogTranslator {
 
         case .commandEnd(let id, let exitCode, let output):
             let start = current?.start ?? stamped.time
-            let text = commandBytes > 0 ? OutputCleaner.clean(pendingRaw) : OutputCleaner.clean(output)
+            let text = recordOutput ? (commandBytes > 0 ? OutputCleaner.clean(pendingRaw) : OutputCleaner.clean(output)) : ""
             let durationMs = max(0, Int((stamped.time.timeIntervalSince(start) * 1000).rounded()))
             let event = LogEvent.commandEnd(
                 id: id, exit: exitCode, output: text, truncated: interrupted || pausedDuringCommand || output.isTruncated,
@@ -69,6 +70,7 @@ nonisolated struct SessionLogTranslator {
             return flush() + [TimedLogEvent(event: gap, time: stamped.time)]
 
         case .rawChunk(let bytes):
+            guard recordOutput else { return [] }
             return accumulate(bytes, at: stamped.time)
         }
     }

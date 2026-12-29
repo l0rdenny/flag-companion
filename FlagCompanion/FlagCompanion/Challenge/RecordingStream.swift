@@ -14,6 +14,10 @@ nonisolated struct RecordingStream {
     private var deferredEnd: [TimedLogEvent] = []
     private(set) var screenChange: Bool?
 
+    init(recordOutput: Bool = true) {
+        translator.recordOutput = recordOutput
+    }
+
     mutating func receive(_ input: TerminalOutput.Input) -> [TimedLogEvent] {
         screenChange = nil
         switch input {
