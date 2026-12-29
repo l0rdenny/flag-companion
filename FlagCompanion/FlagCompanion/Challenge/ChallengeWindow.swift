@@ -5,6 +5,7 @@ import SwiftUI
 extension FocusedValues {
     /// The active challenge, read by the menu commands.
     @Entry var challengeWorkspace: ChallengeWorkspace?
+    @Entry var notesVisible: Binding<Bool>?
 }
 
 /// The challenge screen: terminal tabs on the left, notes on the right.
@@ -127,6 +128,7 @@ private struct OpenChallenge: View {
             if message != nil { notesVisible = true }
         }
         .focusedSceneValue(\.challengeWorkspace, workspace)
+        .focusedSceneValue(\.notesVisible, $notesVisible)
         .onAppear { if workspace.tabs.isEmpty { workspace.openTab() } }
         .onChange(of: phase) { _, phase in
             if phase == .active {

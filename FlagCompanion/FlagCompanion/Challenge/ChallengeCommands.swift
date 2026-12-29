@@ -1,8 +1,16 @@
+import ChallengeLibrary
 import SwiftUI
 
 /// Terminal commands are available only while a challenge is visible.
 struct ChallengeCommands: Commands {
     @FocusedValue(\.challengeWorkspace) private var workspace
+
+    @FocusedBinding(\.notesVisible) private var notesVisible
+
+    private func showNoteTab(_ tab: String) {
+        notesVisible = true
+        workspace?.notes?.select(tab)
+    }
 
     var body: some Commands {
         CommandGroup(after: .newItem) {
@@ -22,6 +30,16 @@ struct ChallengeCommands: Commands {
                     .keyboardShortcut(KeyEquivalent(Character("\(position + 1)")))
                     .disabled(workspace == nil)
             }
+            Divider()
+            Button("Show Context") { showNoteTab("context") }
+                .keyboardShortcut("1", modifiers: [.command, .option])
+                .disabled(workspace?.notes == nil)
+            Button("Show Findings") { showNoteTab("findings") }
+                .keyboardShortcut("2", modifiers: [.command, .option])
+                .disabled(workspace?.notes == nil)
+            Button("Show Screenshots") { showNoteTab(ChallengeNotes.screenshotsTab) }
+                .keyboardShortcut("3", modifiers: [.command, .option])
+                .disabled(workspace?.notes == nil)
         }
         CommandMenu("Terminal") {
             RecordingButtons(tab: workspace?.selectedTab, notes: workspace?.notes)

@@ -1,4 +1,9 @@
+import ChallengeLibrary
 import SwiftUI
+
+private func tabTitle(_ tab: String) -> String {
+    tab == ChallengeNotes.screenshotsTab ? "Screenshots" : tab.capitalized
+}
 
 /// Note tabs (Context, Findings and custom ones), a + button for a new tab and
 /// a toggle between the editor and the preview. Custom tabs are renamed or
@@ -15,7 +20,7 @@ struct NoteTabBar: View {
         HStack(spacing: 4) {
             WorkspaceTabs(
                 ids: notes.openTabs, selection: notes.selectedTab,
-                title: { $0.capitalized }, select: notes.select
+                title: tabTitle, select: notes.select
             ) { tab in
                 NoteTabButton(
                     tab: tab, notes: notes, prompt: $prompt, typedName: $typedName,
@@ -29,7 +34,7 @@ struct NoteTabBar: View {
                         Button("New Note Tab…", action: newNote)
                         Section("Reopen note") {
                             ForEach(notes.reopenableTabs, id: \.self) { tab in
-                                Button(tab.capitalized) { notes.select(tab) }
+                                Button(tabTitle(tab)) { notes.select(tab) }
                             }
                         }
                     } label: {
@@ -40,7 +45,9 @@ struct NoteTabBar: View {
                     .help("New or reopen note")
                 }
             }
-            PreviewToggle(notes: notes).disabled(notes.openTabs.isEmpty)
+            if !notes.showingScreenshots {
+                PreviewToggle(notes: notes).disabled(notes.openTabs.isEmpty)
+            }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
@@ -110,14 +117,14 @@ private struct NoteTabButton: View {
 
     var body: some View {
         WorkspaceTab(
-            name: tab.capitalized, selected: notes.selectedTab == tab,
+            name: tabTitle(tab), selected: notes.selectedTab == tab,
             flashing: tab == "findings" && notes.findingsFlash,
             close: { notes.closeTab(tab) }
         ) {
             Button {
                 notes.select(tab)
             } label: {
-                Text(tab.capitalized)
+                Text(tabTitle(tab))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }

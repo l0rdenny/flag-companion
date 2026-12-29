@@ -16,6 +16,8 @@ struct NotesPanel: View {
                     description: Text("Use + to reopen a note or create one.")
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if notes.showingScreenshots {
+                ScreenshotGallery(store: notes.screenshots)
             } else if notes.isPreviewing {
                 MarkdownPreview(markdown: notes.text)
             } else {

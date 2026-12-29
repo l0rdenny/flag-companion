@@ -45,6 +45,18 @@ public final class StorageBudget: Sendable {
         }
     }
 
+    /// Reserve the last 5% for notes and session metadata. A rejected import
+    /// doesn't mean that any terminal output was omitted.
+    public func storeScreenshot(bytes: Int, save: () throws -> Void) throws {
+        try state.withLock { usage in
+            guard bytes >= 0, !usage.incomplete, bytes <= usage.outputLimit - usage.used else {
+                throw LogWriterError.budgetExceeded
+            }
+            try save()
+            usage.used += bytes
+        }
+    }
+
     /// Account for an atomic note replacement by its net size change.
     public func replaceNote(at url: URL, bytes: Int, save: () throws -> Void) throws {
         try state.withLock { usage in

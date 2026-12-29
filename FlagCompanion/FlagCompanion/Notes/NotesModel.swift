@@ -40,9 +40,12 @@ final class NotesModel {
         self.saveDelay = saveDelay
     }
 
+    var screenshots: ScreenshotStore { ScreenshotStore(folder: challengeFolder, budget: budget) }
+    var showingScreenshots: Bool { selectedTab == ChallengeNotes.screenshotsTab }
+
     var tabs: [String] {
-        guard let challenge else { return ChallengeNotes.fixedNoteTabs }
-        return ChallengeNotes.noteTabs(of: challenge.metadata)
+        let custom = challenge.map { ChallengeNotes.customTabs(of: $0.metadata) } ?? []
+        return ChallengeNotes.fixedNoteTabs + [ChallengeNotes.screenshotsTab] + custom
     }
 
     // Closing a tab only hides it for this workspace. Trashing is a separate action.
@@ -64,9 +67,11 @@ final class NotesModel {
         closedTabs.insert(tab)
     }
 
-    var hasUnsavedChanges: Bool { text != savedText }
+    var hasUnsavedChanges: Bool { !showingScreenshots && text != savedText }
 
-    func isCustomTab(_ tab: String) -> Bool { !ChallengeNotes.fixedNoteTabs.contains(tab) }
+    func isCustomTab(_ tab: String) -> Bool {
+        tab != ChallengeNotes.screenshotsTab && !ChallengeNotes.fixedNoteTabs.contains(tab)
+    }
 
     func select(_ tab: String) {
         guard tabs.contains(tab), tab != selectedTab || closedTabs.contains(tab) else { return }
@@ -79,6 +84,11 @@ final class NotesModel {
 
     /// Reads the open tab's file, replacing the text in the editor.
     func load() {
+        if showingScreenshots {
+            savedText = ""
+            text = ""
+            return
+        }
         guard let challenge else { return }
         do {
             let fileText = try ChallengeNotes.read(tab: selectedTab, of: challenge)

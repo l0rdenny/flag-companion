@@ -89,7 +89,7 @@ struct NotesFixture {
     defer { fixture.cleanUp() }
     let notes = fixture.makeNotes()
     notes.addTab(named: "Tools")
-    #expect(notes.tabs == ["context", "findings", "tools"])
+    #expect(notes.tabs == ["context", "findings", "prints", "tools"])
     #expect(notes.selectedTab == "tools")
     notes.addTab(named: "tools")
     #expect(notes.failureMessage == "A tab named “tools” already exists.")
@@ -102,7 +102,7 @@ struct NotesFixture {
     let notes = fixture.makeNotes()
     notes.addTab(named: "tools")
     notes.removeTab("tools")
-    #expect(notes.tabs == ["context", "findings"])
+    #expect(notes.tabs == ["context", "findings", "prints"])
     #expect(notes.selectedTab == "context")
 }
 
@@ -211,17 +211,19 @@ struct NotesFixture {
     notes.closeTab("context")
     #expect(notes.selectedTab == "tools")
     notes.closeTab("tools")
+    #expect(notes.showingScreenshots)
+    notes.closeTab("prints")
     #expect(notes.selectedTab == "findings")
     #expect(try fixture.fileText("tools") == "my commands")
     notes.closeTab("findings")
     #expect(notes.openTabs.isEmpty)
-    #expect(notes.reopenableTabs == ["context", "findings", "tools"])
+    #expect(notes.reopenableTabs == ["context", "findings", "prints", "tools"])
     notes.select("tools")
     #expect(notes.openTabs == ["tools"])
     #expect(notes.text == "my commands")
     notes.select("context")
     #expect(notes.selectedTab == "context")
-    #expect(notes.reopenableTabs == ["findings"])
+    #expect(notes.reopenableTabs == ["findings", "prints"])
 }
 
 @MainActor
@@ -235,6 +237,107 @@ struct NotesFixture {
     notes.text = "does not fit"
     notes.closeTab("context")
     #expect(notes.selectedTab == "context")
-    #expect(notes.openTabs == ["context", "findings"])
+    #expect(notes.openTabs == ["context", "findings", "prints"])
     #expect(notes.hasUnsavedChanges)
+}
+
+@MainActor
+@Test func galleryPreservesNotesWithoutCreatingMarkdown() throws {
+    let fixture = try NotesFixture()
+    defer { fixture.cleanUp() }
+    let notes = fixture.makeNotes()
+    notes.text = "Saved before switching"
+    notes.select("prints")
+    #expect(notes.showingScreenshots && !notes.isCustomTab("prints"))
+    #expect(notes.text.isEmpty)
+    notes.reloadFromDisk()
+    notes.select("context")
+    #expect(notes.text == "Saved before switching")
+    #expect(notes.failureMessage == nil)
+    #expect(
+        !FileManager.default.fileExists(
+            atPath: fixture.challenge.folder.appending(path: "notes/prints.md").path))
+}
+
+@MainActor
+@Test func screenshotImportsArePrivateUniqueAndBudgeted() throws {
+    let f = try NotesFixture()
+    defer { f.cleanUp() }
+    let png = try samplePNG()
+    let budget = StorageBudget(folder: f.challenge.folder, limit: 10000)
+    let store = ScreenshotStore(folder: f.challenge.folder, budget: budget)
+    let before = budget.usage.used
+    let url = try store.save(png)
+    let second = try store.save(png)
+    #expect(url != second)
+    #expect(ScreenshotStore.captureDate(url) != nil)
+    #expect(ScreenshotStore.thumbnail(at: url) != nil)
+    #expect(try store.files().count == 2)
+    #expect(ScreenshotStore.markdown(url) == "![](prints/\(url.lastPathComponent))")
+    #expect(
+        ScreenshotStore.markdown(url, fromNotes: true) == "![](../prints/\(url.lastPathComponent))")
+    let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+    #expect(attributes[.posixPermissions] as? Int == 0o600)
+    #expect(throws: CocoaError.self) { try store.save(Data()) }
+    #expect(budget.usage.used == before + png.count * 2)
+    let tight = StorageBudget(folder: f.challenge.folder, limit: budget.usage.used + png.count)
+    let limited = ScreenshotStore(folder: f.challenge.folder, budget: tight)
+    #expect(throws: LogWriterError.self) { try limited.save(png) }
+    #expect(!tight.usage.omitted)
+    #expect(tight.usage.used == budget.usage.used)
+    #expect(try store.files().count == 2)
+}
+
+@MainActor
+@Test func galleryRejectsLinkedFoldersAndSkipsLinkedImages() throws {
+    let fixture = try NotesFixture()
+    defer { fixture.cleanUp() }
+    let folder = fixture.challenge.folder
+    let store = ScreenshotStore(folder: folder, budget: nil)
+    let prints = folder.appending(path: "prints")
+    let manager = FileManager.default
+    _ = try store.files()
+    let external = fixture.root.appending(path: "external.png")
+    try Data().write(to: external)
+    try manager.createSymbolicLink(
+        at: prints.appending(path: "linked.png"), withDestinationURL: external)
+    #expect(try store.files().isEmpty)
+    try manager.moveItem(at: prints, to: folder.appending(path: "original"))
+    try manager.createSymbolicLink(at: prints, withDestinationURL: fixture.root)
+    #expect(throws: CocoaError.self) { try store.files() }
+}
+
+private func samplePNG() throws -> Data {
+    try #require(
+        Data(
+            base64Encoded:
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        ))
+}
+
+@MainActor
+@Test func galleryReceivesImageAndFileProviders() async throws {
+    let fixture = try NotesFixture()
+    defer { fixture.cleanUp() }
+    let store = fixture.makeNotes().screenshots
+    let png = try samplePNG()
+    let file = fixture.root.appending(path: "Screen Shot.png")
+    try png.write(to: file)
+    let image = NSItemProvider()
+    image.registerDataRepresentation(forTypeIdentifier: "public.png", visibility: .all) {
+        complete in
+        complete(png, nil)
+        return nil
+    }
+    let providers = [
+        image,
+        NSItemProvider(object: file as NSURL),
+    ]
+    for provider in providers {
+        let saved: URL = try await withCheckedThrowingContinuation { continuation in
+            store.receive(provider) { continuation.resume(with: $0) }
+        }
+        #expect(try Data(contentsOf: saved) == png)
+    }
+    #expect(try store.files().count == 2)
 }
