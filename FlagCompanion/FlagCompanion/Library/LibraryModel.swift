@@ -40,6 +40,7 @@ enum LibraryTrashItem: Equatable {
 /// actions that change the folders on disk. Views read it and call its methods.
 @Observable
 final class LibraryModel {
+    private(set) var needsSetup: Bool
     private(set) var rootFolder: URL
     private(set) var scan = LibraryScan()
     var failureMessage: String?
@@ -85,11 +86,12 @@ final class LibraryModel {
 
     private let logger = Logger(subsystem: "FlagCompanion", category: "Library")
 
-    init(rootFolder: URL = RootFolderPreference.load(), preferences: UserDefaults = .standard) {
+    init(rootFolder: URL? = nil, preferences: UserDefaults = .standard) {
+        needsSetup = RootFolderPreference.needsSetup(in: preferences)
         self.preferences = preferences
         openedAt = preferences.dictionary(forKey: Self.datesKey) as? [String: Date] ?? [:]
         recentPaths = preferences.stringArray(forKey: Self.recentsKey) ?? []
-        self.rootFolder = rootFolder
+        self.rootFolder = rootFolder ?? RootFolderPreference.load(from: preferences)
     }
 
     var recentChallenges: [LibraryChallenge] {
@@ -275,6 +277,16 @@ extension LibraryModel {
             [files], withApplicationAt: terminal, configuration: NSWorkspace.OpenConfiguration())
     }
 
+    func finishSetup(at folder: URL, recording: RecordingPreferences, themes: ThemeSelection) throws {
+        try LibraryFolders.prepareRoot(folder)
+        scan = try LibraryScanner.scan(root: folder)
+        recording.save(to: preferences)
+        themes.save(to: preferences)
+        RootFolderPreference.completeSetup(folder, in: preferences)
+        rootFolder = folder
+        needsSetup = false
+    }
+
     func chooseRootFolder() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
@@ -283,7 +295,7 @@ extension LibraryModel {
         panel.directoryURL = rootFolder
         panel.prompt = "Use as Root Folder"
         guard panel.runModal() == .OK, let folder = panel.url else { return }
-        RootFolderPreference.save(folder)
+        RootFolderPreference.save(folder, to: preferences)
         selectedChallengeFolder = nil
         creation = nil
         rootFolder = folder

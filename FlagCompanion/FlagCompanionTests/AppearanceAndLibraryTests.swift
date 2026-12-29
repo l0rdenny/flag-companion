@@ -128,3 +128,56 @@ import Testing
     #expect(model.scrollOffset == 120)
     #expect(model.recentChallenges.first?.folder == fixture.challenge.folder)
 }
+
+@Test func firstRunPersistsOnlyAfterConfirmation() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    #expect(RootFolderPreference.needsSetup(in: defaults))
+    let folder = RootFolderPreference.defaultFolder
+    RootFolderPreference.completeSetup(folder, in: defaults)
+    #expect(!RootFolderPreference.needsSetup(in: defaults))
+    #expect(RootFolderPreference.load(from: defaults).path == folder.path)
+    defaults.removePersistentDomain(forName: suite)
+    RootFolderPreference.save(folder, to: defaults)
+    #expect(!RootFolderPreference.needsSetup(in: defaults))
+}
+
+@MainActor
+@Test func setupCommitsOnlyAfterPreparingFolder() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let root = FileManager.default.temporaryDirectory.appending(path: suite)
+    defer {
+        defaults.removePersistentDomain(forName: suite)
+        try? FileManager.default.removeItem(at: root)
+    }
+    var policy = RecordingPreferences(defaults)
+    #expect(policy.recordOutput)
+    #expect(!policy.startPaused)
+    policy.recordOutput = false
+    policy.startPaused = true
+    let model = LibraryModel(preferences: defaults)
+    #expect(model.needsSetup)
+    try Data().write(to: root)
+    var themes = ThemeSelection(defaults)
+    themes.app = .nord
+    themes.sync = false
+    themes.terminal = .mocha
+    let invalid = root.appending(path: "folder")
+    #expect(throws: (any Error).self) { try model.finishSetup(at: invalid, recording: policy, themes: themes) }
+    #expect(LibraryModel(preferences: defaults).needsSetup)
+    #expect(RecordingPreferences(defaults).recordOutput)
+    #expect(ThemeSelection(defaults).app == .companion)
+    try FileManager.default.removeItem(at: root)
+    try model.finishSetup(at: root, recording: policy, themes: themes)
+    let reopened = LibraryModel(preferences: defaults)
+    #expect(!reopened.needsSetup)
+    let saved = ThemeSelection(defaults)
+    #expect(saved.app == .nord)
+    #expect(!saved.sync)
+    #expect(saved.terminal == .mocha)
+    #expect(reopened.rootFolder.path == root.path)
+    #expect(!RecordingPreferences(defaults).recordOutput)
+    #expect(RecordingPreferences(defaults).startPaused)
+}
