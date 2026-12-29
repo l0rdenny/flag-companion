@@ -51,6 +51,7 @@ struct ScreenshotGallery: View {
                         }
                     }.padding(.horizontal, 12).padding(.bottom, 12)
                 }
+                .themedScrollbar()
             }
         }
         .background(theme.base)

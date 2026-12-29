@@ -489,3 +489,19 @@ private func logLines(of tab: TerminalTab, in folder: URL) async throws -> [LogL
     tab.show("Test notice")
     #expect(tab.status == "Recording paused")
 }
+
+@MainActor
+@Test func movingTerminalTabsPreservesSessionsAndSelection() {
+    let fixture = WorkspaceFixture()
+    fixture.openTabs(3)
+    let workspace = fixture.workspace
+    defer { workspace.closeAllTabs() }
+    let ids = workspace.tabs.map(\.id)
+    workspace.reorderTabs(reorderedTabs(ids, moving: [ids[2]], before: ids[0]))
+    #expect(workspace.tabs.map(\.id) == [ids[2], ids[0], ids[1]])
+    #expect(workspace.selectedTabID == ids[2])
+    #expect(fixture.terminals.count == 3)
+    #expect(fixture.terminals.allSatisfy { !$0.wasTerminated })
+    workspace.selectTab(atPosition: 1)
+    #expect(workspace.selectedTabID == ids[0])
+}

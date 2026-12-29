@@ -341,3 +341,19 @@ private func samplePNG() throws -> Data {
     }
     #expect(try store.files().count == 2)
 }
+
+@MainActor
+@Test func movingNoteTabsPreservesDraftAndClosedTabs() throws {
+    let f = try NotesFixture()
+    defer { f.cleanUp() }
+    let notes = f.makeNotes()
+    notes.closeTab("findings")
+    notes.text = "unsaved"
+    notes.reorderTabs(reorderedTabs(notes.openTabs, moving: ["context"], before: nil))
+    #expect(notes.openTabs == ["prints", "context"])
+    #expect(notes.selectedTab == "context" && notes.hasUnsavedChanges)
+    #expect(notes.text == "unsaved")
+    notes.select("findings")
+    #expect(notes.openTabs == ["prints", "findings", "context"])
+    #expect(try f.fileText("context") == "unsaved")
+}

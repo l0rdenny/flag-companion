@@ -4,7 +4,6 @@ import SwiftUI
 struct LibraryBrowser: View {
     @Bindable var model: LibraryModel
     @Environment(\.appTheme) private var theme
-    @State private var position: ScrollPosition
     @State private var query: String
     @FocusState private var rowFocus: URL?
     @ScaledMetric(relativeTo: .body) private var cardWidth = 206
@@ -18,7 +17,6 @@ struct LibraryBrowser: View {
     init(model: LibraryModel) {
         self.model = model
         _query = State(initialValue: model.searchText)
-        _position = State(initialValue: ScrollPosition(y: model.scrollOffset))
     }
 
     var body: some View {
@@ -55,10 +53,7 @@ struct LibraryBrowser: View {
                 }
                 .padding(inset)
             }
-            .scrollPosition($position)
-            .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                max(0, geometry.contentOffset.y + geometry.contentInsets.top)
-            } action: { _, offset in
+            .themedScrollbar(initialOffset: model.scrollOffset) { offset in
                 if model.activeChallengeFolder == nil { model.scrollOffset = offset }
             }
             .overlay {

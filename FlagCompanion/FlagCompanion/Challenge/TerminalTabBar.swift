@@ -10,7 +10,7 @@ struct TerminalTabBar: View {
         WorkspaceTabs(
             ids: workspace.tabs.map(\.id), selection: workspace.selectedTabID,
             title: { id in workspace.tabs.first { $0.id == id }?.name ?? "Terminal" },
-            select: { workspace.selectedTabID = $0 }
+            select: { workspace.selectedTabID = $0 }, reorder: workspace.reorderTabs
         ) { id in
             if let tab = workspace.tabs.first(where: { $0.id == id }) {
                 TerminalTabButton(tab: tab, workspace: workspace)

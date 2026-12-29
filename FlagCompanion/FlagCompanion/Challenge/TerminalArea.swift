@@ -6,6 +6,7 @@ import TerminalKit
 /// keep their screen when another tab is shown.
 struct TerminalArea: View {
     let workspace: ChallengeWorkspace
+    @Environment(\.terminalTheme) private var terminalTheme
     @State private var showActions = false
 
     var body: some View {
@@ -16,6 +17,10 @@ struct TerminalArea: View {
                 ForEach(workspace.tabs) { tab in
                     TerminalHost(
                         terminal: tab.terminal, isActive: tab.id == workspace.selectedTabID)
+                }
+                if let terminal = workspace.selectedTab?.terminal as? SwiftTermTerminal {
+                    TerminalScrollbar(terminal: terminal, color: terminalTheme.accent)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 if workspace.tabs.isEmpty {
                     NoTerminalsView(workspace: workspace)
@@ -101,5 +106,19 @@ private struct TerminalHost: NSViewRepresentable {
     final class FocusTracker {
         var theme: AppTheme?
         var wasActive = false
+    }
+}
+
+private struct TerminalScrollbar: View {
+    let terminal: SwiftTermTerminal
+    let color: Color
+
+    var body: some View {
+        let state = terminal.scrollState
+        if state.fraction < 1 {
+            ThemedScrollbar(
+                fraction: state.fraction, progress: state.progress, color: color,
+                scroll: terminal.scroll)
+        }
     }
 }

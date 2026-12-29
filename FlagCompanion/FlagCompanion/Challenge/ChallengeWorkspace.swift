@@ -107,6 +107,12 @@ final class ChallengeWorkspace {
             path: ChallengeSubfolder.files.rawValue, directoryHint: .isDirectory)
     }
 
+    func reorderTabs(_ ids: [TerminalTab.ID]) {
+        let existing = Dictionary(uniqueKeysWithValues: tabs.map { ($0.id, $0) })
+        guard ids.count == tabs.count, Set(ids) == Set(existing.keys) else { return }
+        tabs = ids.compactMap { existing[$0] }
+    }
+
     var selectedTab: TerminalTab? { tabs.first { $0.id == selectedTabID } }
 
     func openTab() {

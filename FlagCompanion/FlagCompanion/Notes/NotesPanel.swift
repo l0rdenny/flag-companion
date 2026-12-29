@@ -21,10 +21,7 @@ struct NotesPanel: View {
             } else if notes.isPreviewing {
                 MarkdownPreview(markdown: notes.text)
             } else {
-                TextEditor(text: $notes.text)
-                    .font(.body.monospaced())
-                    .scrollContentBackground(.hidden)
-                    .padding(8)
+                NoteEditor(text: $notes.text).id(notes.selectedTab)
             }
         }
         .onAppear { notes.reloadFromDisk() }
@@ -67,6 +64,7 @@ private struct MarkdownPreview: View {
             .padding(12)
             .textSelection(.enabled)
         }
+        .themedScrollbar()
     }
 }
 

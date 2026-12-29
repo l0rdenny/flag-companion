@@ -31,3 +31,18 @@ private func strip(_ count: Int, _ width: CGFloat) -> TabStripLayout {
         #expect(abs(layout.viewport - (CGFloat(layout.capacity) * layout.step - 4)) < 0.01)
     }
 }
+
+@Test func overlayScrollbarClampsBounceAndKeepsDragsProportional() {
+    let top = ScrollThumb(height: 200, fraction: 0.25, progress: -0.1)
+    #expect(top.offset == 0)
+    #expect(top.length == 50)
+    #expect(top.progress(at: 75) == 0.5)
+    let end = ScrollThumb(height: 200, fraction: 0.001, progress: 1.2)
+    #expect(end.length == 28)
+    #expect(end.offset == 172)
+    #expect(end.progress(at: 210) == 1)
+    #expect(end.progress(at: -42) == 0)
+    let tiny = ScrollThumb(height: 15, fraction: 0.1, progress: 0.5)
+    #expect(tiny.travel == 0)
+    #expect(tiny.progress(at: 10) == 0)
+}

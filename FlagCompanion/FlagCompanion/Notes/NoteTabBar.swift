@@ -20,7 +20,7 @@ struct NoteTabBar: View {
         HStack(spacing: 4) {
             WorkspaceTabs(
                 ids: notes.openTabs, selection: notes.selectedTab,
-                title: tabTitle, select: notes.select
+                title: tabTitle, select: notes.select, reorder: notes.reorderTabs
             ) { tab in
                 NoteTabButton(
                     tab: tab, notes: notes, prompt: $prompt, typedName: $typedName,

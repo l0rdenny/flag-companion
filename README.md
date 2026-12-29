@@ -27,7 +27,7 @@ The library groups challenges by CTF and category. Click a folder to expand it, 
 
 Open **Settings** (⌘,) to choose from ten dark themes. Flag Companion is the default. Turn off **Sync terminal with app** to choose a separate terminal palette. Switching themes updates open tabs without restarting the shell.
 
-The **+** after the last tab adds a terminal or note. When tabs overflow, scroll horizontally or use the down chevron to choose any open tab. Wider panels also show arrows for scrolling one tab at a time without changing the selection. Closing a note with **×** saves it and hides its tab for this session. Choose **+** to reopen it. To delete a custom note, right-click its tab and choose **Move to Trash**.
+The **+** after the last tab adds a terminal or note. Drag tabs within either strip to rearrange them for this session. When tabs overflow, scroll horizontally or use the down chevron to choose any open tab. Wider panels also show arrows for scrolling one tab at a time without changing the selection. Closing a note with **×** saves it and hides its tab for this session. Choose **+** to reopen it. To delete a custom note, right-click its tab and choose **Move to Trash**.
 
 Jump to **Context**, **Findings** or **Screenshots** with ⌥⌘1, ⌥⌘2 or ⌥⌘3. In **Screenshots**, drop an image or paste it with ⌘V. Select a thumbnail for Quick Look. The link button copies Markdown relative to the challenge root (\`prints/\`). Right-click for a link relative to a Markdown file in \`notes/\` (\`../prints/\`). Images stay in the challenge folder in their original format.
 

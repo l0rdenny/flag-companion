@@ -43,9 +43,18 @@ final class NotesModel {
     var screenshots: ScreenshotStore { ScreenshotStore(folder: challengeFolder, budget: budget) }
     var showingScreenshots: Bool { selectedTab == ChallengeNotes.screenshotsTab }
 
+    private var tabOrder: [String] = []
+
+    func reorderTabs(_ visible: [String]) {
+        guard visible.count == openTabs.count, Set(visible) == Set(openTabs) else { return }
+        var order = visible.makeIterator()
+        tabOrder = tabs.map { closedTabs.contains($0) ? $0 : order.next() ?? $0 }
+    }
+
     var tabs: [String] {
         let custom = challenge.map { ChallengeNotes.customTabs(of: $0.metadata) } ?? []
-        return ChallengeNotes.fixedNoteTabs + [ChallengeNotes.screenshotsTab] + custom
+        let available = ChallengeNotes.fixedNoteTabs + [ChallengeNotes.screenshotsTab] + custom
+        return tabOrder.filter(available.contains) + available.filter { !tabOrder.contains($0) }
     }
 
     // Closing a tab only hides it for this workspace. Trashing is a separate action.
@@ -196,13 +205,16 @@ extension NotesModel {
 
     func renameTab(_ tab: String, to name: String) {
         changeTabs { challenge in
-            try ChallengeNotes.renameCustomTab(tab, to: name, in: &challenge)
+            let renamed = try ChallengeNotes.renameCustomTab(tab, to: name, in: &challenge)
+            tabOrder = tabOrder.map { $0 == tab ? renamed : $0 }
+            return renamed
         }
     }
 
     func removeTab(_ tab: String) {
         changeTabs { challenge in
             try ChallengeNotes.removeCustomTab(tab, from: &challenge)
+            tabOrder.removeAll { $0 == tab }
             return ChallengeNotes.fixedNoteTabs[0]
         }
     }

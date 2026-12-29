@@ -28,17 +28,19 @@ struct TabStripLayout: Equatable {
     }
 }
 
-struct WorkspaceTabs<ID: Hashable, Tab: View, Add: View>: View {
+struct WorkspaceTabs<ID: Hashable & Sendable, Tab: View, Add: View>: View {
     let ids: [ID]
     let selection: ID?
     let title: (ID) -> String
     let select: (ID) -> Void
+    let reorder: ([ID]) -> Void
     @ViewBuilder let tab: (ID) -> Tab
     @ViewBuilder let add: () -> Add
     @Environment(\.appTheme) private var theme
     @ScaledMetric private var height = 32
     @ScaledMetric private var minWidth = 110
     @ScaledMetric private var maxWidth = 194
+    @State private var hoveringAdd = false
     @State private var firstVisible = 0
 
     var body: some View {
@@ -58,8 +60,19 @@ struct WorkspaceTabs<ID: Hashable, Tab: View, Add: View>: View {
                                 ForEach(ids, id: \.self) { id in
                                     tab(id).frame(width: layout.width, height: height).id(id)
                                 }
+                                .reorderable()
                             }
                             .scrollTargetLayout()
+                            .reorderContainer(
+                                for: ID.self, itemID: \.self, isEnabled: ids.count > 1
+                            ) { change in
+                                let target: ID?
+                                switch change.destination.position {
+                                case .before(let id): target = id
+                                case .end: target = nil
+                                }
+                                reorder(reorderedTabs(ids, moving: change.sources, before: target))
+                            }
                         }
                         .scrollTargetBehavior(.viewAligned)
                         .frame(width: layout.viewport)
@@ -81,11 +94,17 @@ struct WorkspaceTabs<ID: Hashable, Tab: View, Add: View>: View {
                     }
                     add()
                         .labelStyle(.iconOnly)
-                        .buttonStyle(.plain)
-                        .tint(Color(rgb: theme.palette.text))
+                        .buttonStyle(AddTabStyle(size: height))
+                        .foregroundStyle(
+                            hoveringAdd ? theme.accent : Color(rgb: theme.palette.text)
+                        )
+                        .tint(hoveringAdd ? theme.accent : Color(rgb: theme.palette.text))
                         .font(.title3)
                         .frame(width: height, height: height)
+                        .background(theme.accent.opacity(hoveringAdd ? 0.16 : 0), in: Circle())
                         .contentShape(Rectangle())
+                        .onHover { hoveringAdd = $0 }
+                        .animation(.easeOut(duration: 0.12), value: hoveringAdd)
                     if layout.overflow {
                         Menu {
                             ForEach(ids, id: \.self) { id in
@@ -176,4 +195,29 @@ struct WorkspaceTab<Title: View>: View {
         .onHover { hovering = $0 }
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
+}
+
+private struct AddTabStyle: ButtonStyle {
+    let size: CGFloat
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.frame(width: size, height: size).contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.65 : 1)
+    }
+}
+
+nonisolated func reorderedTabs<ID: Hashable>(_ ids: [ID], moving sources: [ID], before target: ID?)
+    -> [ID]
+{
+    let moving = Set(sources)
+    let selected = ids.filter { moving.contains($0) }
+    var rest = ids.filter { !moving.contains($0) }
+    let index: Int
+    if let target {
+        guard let destination = rest.firstIndex(of: target) else { return ids }
+        index = destination
+    } else {
+        index = rest.endIndex
+    }
+    rest.insert(contentsOf: selected, at: index)
+    return rest
 }

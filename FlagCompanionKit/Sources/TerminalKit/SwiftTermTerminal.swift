@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import SwiftTerm
 
 /// `TerminalEmulating` backed by SwiftTerm's `LocalProcessTerminalView`, which
@@ -17,7 +18,21 @@ public final class SwiftTermTerminal: TerminalEmulating {
     public var view: NSView { terminalView }
     public let output = TerminalOutput()
 
+    @Observable @MainActor public final class ScrollState {
+        public fileprivate(set) var fraction: CGFloat = 1
+        public fileprivate(set) var progress: CGFloat = 0
+    }
+
+    public var scrollState: ScrollState { terminalView.scrollState }
+
+    public func scroll(to progress: CGFloat) {
+        terminalView.scroll(toPosition: Double(progress))
+    }
+
     public init(fontSize: CGFloat = 13) {
+        // SwiftTerm reserves columns for its native scroller unless it is
+        // hidden. Hide it before the first PTY sizing and leave it hidden.
+        terminalView.subviews.compactMap { $0 as? NSScroller }.first?.isHidden = true
         terminalView.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
         // Text colors follow the system appearance, so the terminal matches light and dark mode.
         terminalView.nativeBackgroundColor = .textBackgroundColor
@@ -97,6 +112,16 @@ public final class SwiftTermTerminal: TerminalEmulating {
 /// to `onOutput`, right after drawing it. SwiftTerm calls `dataReceived` on
 /// the main thread, so `onOutput` must stay quick.
 private final class OutputTappingTerminalView: LocalProcessTerminalView {
+    let scrollState = SwiftTermTerminal.ScrollState()
+
+    override func viewWillDraw() {
+        super.viewWillDraw()
+        let fraction = canScroll ? scrollThumbsize : 1
+        let progress = CGFloat(scrollPosition)
+        if scrollState.fraction != fraction { scrollState.fraction = fraction }
+        if scrollState.progress != progress { scrollState.progress = progress }
+    }
+
     lazy var gutter: TerminalGutter = {
         let overlay = TerminalGutter(frame: bounds)
         overlay.autoresizingMask = [.width, .height]
