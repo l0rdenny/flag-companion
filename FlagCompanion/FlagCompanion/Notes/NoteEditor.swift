@@ -4,12 +4,12 @@ import SwiftUI
 /// NSTextView owns selection, undo, input methods and caret scrolling. The
 /// overlay reads the clip view without taking width from the text container.
 struct NoteEditor: View {
-    @Binding var text: String
+    @Bindable var notes: NotesModel
     @State private var scroll = EditorScroll()
     @Environment(\.appTheme) private var theme
 
     var body: some View {
-        EditorView(text: $text, scroll: scroll, theme: theme)
+        EditorView(text: $notes.text, notes: notes, scroll: scroll, theme: theme)
             .overlay(alignment: .trailing) {
                 if scroll.fraction < 1 {
                     ThemedScrollbar(
@@ -46,19 +46,21 @@ private final class EditorScroll {
 
 private struct EditorView: NSViewRepresentable {
     @Binding var text: String
+    let notes: NotesModel
     let scroll: EditorScroll
     let theme: AppTheme
 
     func makeCoordinator() -> Coordinator { Coordinator(text: $text, scroll: scroll) }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let view = NSTextView.scrollableTextView()
+        let view = MarkdownTextView.scrollableTextView()
         view.hasVerticalScroller = false
         view.hasHorizontalScroller = false
         view.drawsBackground = false
         view.borderType = .noBorder
         scroll.view = view
-        guard let editor = view.documentView as? NSTextView else { return view }
+        guard let editor = view.documentView as? MarkdownTextView else { return view }
+        editor.notes = notes
         editor.isRichText = false
         editor.allowsUndo = true
         editor.isAutomaticQuoteSubstitutionEnabled = false
@@ -68,6 +70,7 @@ private struct EditorView: NSViewRepresentable {
         editor.font = .monospacedSystemFont(
             ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize, weight: .regular)
         editor.delegate = context.coordinator
+        editor.registerForDraggedTypes(editor.acceptableDragTypes)
         editor.setAccessibilityLabel("Note")
         view.contentView.postsBoundsChangedNotifications = true
         editor.postsFrameChangedNotifications = true

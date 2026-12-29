@@ -1,4 +1,5 @@
 import AppKit
+import QuickLook
 import SwiftUI
 
 /// The notes column: note tabs on top, then the editor or its preview.
@@ -19,9 +20,9 @@ struct NotesPanel: View {
             } else if notes.showingScreenshots {
                 ScreenshotGallery(store: notes.screenshots)
             } else if notes.isPreviewing {
-                MarkdownPreview(markdown: notes.text)
+                MarkdownPreview(markdown: notes.text, store: notes.screenshots)
             } else {
-                NoteEditor(text: $notes.text).id(notes.selectedTab)
+                NoteEditor(notes: notes).id(notes.selectedTab)
             }
         }
         .onAppear { notes.reloadFromDisk() }
@@ -51,13 +52,15 @@ struct NotesPanel: View {
 
 private struct MarkdownPreview: View {
     let markdown: String
+    let store: ScreenshotStore
+    @State private var preview: URL?
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
+            LazyVStack(alignment: .leading, spacing: 10) {
                 ForEach(Array(MarkdownBlocks.parse(markdown).enumerated()), id: \.offset) {
                     _, block in
-                    MarkdownBlockView(block: block)
+                    MarkdownBlockView(block: block, store: store, preview: $preview)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -65,16 +68,19 @@ private struct MarkdownPreview: View {
             .textSelection(.enabled)
         }
         .themedScrollbar()
+        .quickLookPreview($preview)
     }
 }
 
 private struct MarkdownBlockView: View {
     let block: MarkdownBlock
+    let store: ScreenshotStore
+    @Binding var preview: URL?
 
     var body: some View {
         switch block {
         case .heading(let level, let text):
-            Text(inlineMarkdown(text)).font(level == 1 ? .title2 : level == 2 ? .title3 : .headline)
+            inlineMarkdown(text).font(level == 1 ? .title2 : level == 2 ? .title3 : .headline)
         case .code(let code):
             Text(code)
                 .font(.body.monospaced())
@@ -82,13 +88,69 @@ private struct MarkdownBlockView: View {
                 .padding(8)
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
         case .paragraph(let text):
-            Text(inlineMarkdown(text))
+            inlineMarkdown(text)
         }
     }
 
-    private func inlineMarkdown(_ text: String) -> AttributedString {
-        let options = AttributedString.MarkdownParsingOptions(
-            interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+    private func inlineMarkdown(_ text: String) -> some View {
+        ForEach(Array(MarkdownInline.parse(text).enumerated()), id: \.offset) { _, part in
+            switch part {
+            case .text(let value):
+                Text(value)
+            case .image(let destination, let alt):
+                MarkdownScreenshot(
+                    store: store, destination: destination, alt: alt, preview: $preview
+                )
+                .id(destination)
+            }
+        }
+    }
+}
+
+private struct MarkdownScreenshot: View {
+    let store: ScreenshotStore
+    let destination: URL
+    let alt: String
+    @Binding var preview: URL?
+    @State private var loaded: (URL, CGImage)?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let (url, image) = loaded {
+                Button {
+                    preview = url
+                } label: {
+                    Image(decorative: image, scale: 1)
+                        .resizable().scaledToFit()
+                        .frame(maxWidth: CGFloat(image.width))
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(alt.isEmpty ? url.lastPathComponent : alt)
+                .help("Quick Look")
+            } else if failed {
+                Label(
+                    alt.isEmpty ? "Image unavailable · \(destination.lastPathComponent)" : alt,
+                    systemImage: "photo.badge.exclamationmark"
+                )
+                .font(.callout).foregroundStyle(.secondary)
+            } else {
+                ProgressView().controlSize(.small)
+            }
+        }
+        .task {
+            guard loaded == nil else { return }
+            let result = await Task.detached(priority: .userInitiated) {
+                [store, destination] () -> (URL, CGImage)? in
+                guard let url = store.previewURL(for: destination),
+                    let image = ScreenshotStore.thumbnail(at: url, size: 2048)
+                else { return nil }
+                return (url, image)
+            }.value
+            guard !Task.isCancelled else { return }
+            loaded = result
+            failed = result == nil
+        }
     }
 }

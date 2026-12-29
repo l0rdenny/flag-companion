@@ -57,3 +57,36 @@ nonisolated enum MarkdownBlocks {
         return .heading(level: hashes, text: text)
     }
 }
+
+/// Foundation distinguishes image destinations from links, escapes and inline code.
+nonisolated enum MarkdownInline: Equatable {
+    case text(AttributedString)
+    case image(URL, alt: String)
+
+    static func parse(_ source: String) -> [Self] {
+        let options = AttributedString.MarkdownParsingOptions(
+            interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        guard let parsed = try? AttributedString(markdown: source, options: options) else {
+            return [.text(AttributedString(source))]
+        }
+        var parts: [Self] = []
+        for (url, range) in parsed.runs[\.imageURL] {
+            let fragment = parsed[range]
+            if let url {
+                let alt = String(fragment.characters)
+                // Adjacent images with the same URL can share an attribute run.
+                if alt.allSatisfy({ $0 == "\u{FFFC}" }) {
+                    parts.append(contentsOf: repeatElement(.image(url, alt: ""), count: alt.count))
+                } else {
+                    parts.append(.image(url, alt: alt))
+                }
+            } else {
+                let trimmed = fragment.characters.drop(while: { $0.isWhitespace })
+                if let last = trimmed.lastIndex(where: { !$0.isWhitespace }) {
+                    parts.append(.text(AttributedString(fragment[trimmed.startIndex...last])))
+                }
+            }
+        }
+        return parts
+    }
+}

@@ -29,7 +29,7 @@ Open **Settings** (⌘,) to choose from ten dark themes. Flag Companion is the d
 
 The **+** after the last tab adds a terminal or note. Drag tabs within either strip to rearrange them for this session. When tabs overflow, scroll horizontally or use the down chevron to choose any open tab. Wider panels also show arrows for scrolling one tab at a time without changing the selection. Closing a note with **×** saves it and hides its tab for this session. Choose **+** to reopen it. To delete a custom note, right-click its tab and choose **Move to Trash**.
 
-Jump to **Context**, **Findings** or **Screenshots** with ⌥⌘1, ⌥⌘2 or ⌥⌘3. In **Screenshots**, drop an image or paste it with ⌘V. Select a thumbnail for Quick Look. The link button copies Markdown relative to the challenge root (\`prints/\`). Right-click for a link relative to a Markdown file in \`notes/\` (\`../prints/\`). Images stay in the challenge folder in their original format.
+Jump to **Context**, **Findings** or **Screenshots** with ⌥⌘1, ⌥⌘2 or ⌥⌘3. Drop an image directly into the Markdown editor to save it in **Screenshots** and insert its link at the drop point. In **Screenshots**, drop an image or paste it with ⌘V. Select a thumbnail for Quick Look. The link button copies Markdown relative to the challenge root (\`prints/\`). Right-click for a link relative to a Markdown file in \`notes/\` (\`../prints/\`). Images stay in the challenge folder in their original format.
 
 Use **Notes** (⌥⌘0) to hide or show the notes pane. **Send to Findings** also works while the pane is hidden. The ellipsis menu holds the highlight and selection actions.
 

@@ -123,16 +123,42 @@ final class NotesModel {
         pendingSave = nil
         guard hasUnsavedChanges, let challenge else { return }
         do {
-            let save = { try ChallengeNotes.write(self.text, tab: self.selectedTab, of: challenge) }
-            if let budget {
-                let file = challengeFolder.appending(path: "notes/\(selectedTab).md")
-                try budget.replaceNote(at: file, bytes: text.utf8.count, save: save)
-            } else {
-                try save()
-            }
+            try writeNote(text, tab: selectedTab, challenge: challenge)
             savedText = text
         } catch {
             report(error)
+        }
+    }
+
+    /// A file promise can finish after the user has switched to another tab.
+    func insertScreenshotLinks(_ links: String, at target: NoteDropTarget) {
+        guard let challenge, tabs.contains(target.tab), target.tab != ChallengeNotes.screenshotsTab
+        else { return }
+        do {
+            let current =
+                selectedTab == target.tab
+                ? text : try ChallengeNotes.read(tab: target.tab, of: challenge)
+            let updated = (current as NSString).replacingCharacters(
+                in: NSRange(location: target.insertionIndex(in: current), length: 0), with: links)
+            if selectedTab == target.tab {
+                text = updated
+                saveNow()
+            } else {
+                try writeNote(updated, tab: target.tab, challenge: challenge)
+            }
+        } catch {
+            report(error)
+        }
+    }
+
+    private func writeNote(_ updated: String, tab: String, challenge: LibraryChallenge) throws {
+        let save = { try ChallengeNotes.write(updated, tab: tab, of: challenge) }
+        if let budget {
+            try budget.replaceNote(
+                at: ChallengeNotes.noteFile(tab: tab, of: challenge),
+                bytes: updated.utf8.count, save: save)
+        } else {
+            try save()
         }
     }
 
@@ -147,14 +173,7 @@ final class NotesModel {
                 selectedTab == tab && hasUnsavedChanges
                 ? text : try ChallengeNotes.read(tab: tab, of: challenge)
             let updated = before + (before.isEmpty ? "" : "\n\n") + command.markdown
-            let save = { try ChallengeNotes.write(updated, tab: tab, of: challenge) }
-            if let budget {
-                try budget.replaceNote(
-                    at: ChallengeNotes.noteFile(tab: tab, of: challenge),
-                    bytes: updated.utf8.count, save: save)
-            } else {
-                try save()
-            }
+            try writeNote(updated, tab: tab, challenge: challenge)
             if selectedTab == tab {
                 pendingSave?.cancel()
                 savedText = updated

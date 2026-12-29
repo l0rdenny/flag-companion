@@ -1,3 +1,4 @@
+import AppKit
 import ChallengeLibrary
 import Foundation
 import LogStore
@@ -356,4 +357,109 @@ private func samplePNG() throws -> Data {
     notes.select("findings")
     #expect(notes.openTabs == ["prints", "findings", "context"])
     #expect(try f.fileText("context") == "unsaved")
+}
+
+@Test func markdownImagesKeepTextFormattingAndIgnoreCode() throws {
+    let path = try #require(URL(string: "prints/frame.png"))
+    let parts = MarkdownInline.parse(
+        "**Before**\n![](prints/frame.png)\n![Frame](prints/frame.png) after")
+    #expect(parts.count == 4)
+    #expect(parts.contains(.image(path, alt: "")))
+    #expect(parts.contains(.image(path, alt: "Frame")))
+    #expect(MarkdownInline.parse("![](prints/frame.png)![](prints/frame.png)").count == 2)
+    let code = MarkdownInline.parse("« \u{60}![](prints/frame.png)\u{60} »")
+    #expect(!code.contains(.image(path, alt: "")))
+}
+
+@MainActor
+@Test func markdownResolvesOnlyLocalChallengeScreenshots() throws {
+    let f = try NotesFixture()
+    defer { f.cleanUp() }
+    let store = f.makeNotes().screenshots
+    let original = try store.save(samplePNG())
+    let url = original.deletingLastPathComponent().appending(component: "Tela (1) #2.png")
+    try FileManager.default.moveItem(at: original, to: url)
+    for relative in [true, false] {
+        let link = ScreenshotStore.markdown(url, fromNotes: relative)
+        guard case .image(let path, _) = MarkdownInline.parse(link).first else {
+            Issue.record("The gallery link did not parse as an image")
+            return
+        }
+        #expect(store.previewURL(for: path)?.path == url.path)
+    }
+    let linked = url.deletingLastPathComponent().appending(component: "linked.png")
+    try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: url)
+    for path in [
+        "prints/linked.png", "prints/missing.png", "prints/..%2Flinked.png",
+        "https://example.org/prints/linked.png", url.absoluteString,
+    ] {
+        #expect(store.previewURL(for: try #require(URL(string: path))) == nil)
+    }
+}
+
+@MainActor
+@Test func droppingImagesInMarkdownSavesFilesAndInsertsAtTheDropPoint() async throws {
+    let f = try NotesFixture()
+    defer { f.cleanUp() }
+    let notes = f.makeNotes()
+    let before = "🔍 Evidência\n"
+    notes.text = before + "\nFim"
+    let target = NoteDropTarget(tab: "context", text: notes.text, index: before.utf16.count)
+    let file = f.root.appending(component: "My Screenshot.png")
+    let png = try samplePNG()
+    try png.write(to: file)
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    board.writeObjects([file as NSURL])
+    #expect(DroppedImage.accepts(board))
+    let files = DroppedImage.read(board)
+    board.clearContents()
+    board.setData(png, forType: .png)
+    #expect(DroppedImage.accepts(board))
+    let images = DroppedImage.read(board)
+    await target.insert(files + images, into: notes, editor: nil)
+    let saved = try notes.screenshots.files()
+    #expect(saved.count == 2)
+    #expect(notes.text.hasPrefix(before + "![](../prints/"))
+    #expect(notes.text.hasSuffix(")\nFim"))
+    for url in saved {
+        #expect(notes.text.contains(ScreenshotStore.markdown(url, fromNotes: true)))
+        #expect(try Data(contentsOf: url) == png)
+    }
+    #expect(try f.fileText("context") == notes.text)
+    board.clearContents()
+    board.setString("plain text", forType: .string)
+    #expect(!DroppedImage.accepts(board))
+}
+
+@MainActor
+@Test func pendingDropStaysInOriginalNote() async throws {
+    let f = try NotesFixture()
+    defer { f.cleanUp() }
+    let notes = f.makeNotes()
+    notes.text = "A B"
+    let target = NoteDropTarget(tab: "context", text: notes.text, index: 2)
+    notes.text = "Revised A B"
+    notes.select("findings")
+    notes.text = "Keep this draft"
+    await target.insert([.bytes(try samplePNG())], into: notes, editor: nil)
+    #expect(notes.text == "Keep this draft")
+    #expect(try f.fileText("context").hasPrefix("Revised A ![](../prints/"))
+    #expect(try f.fileText("context").hasSuffix(")B"))
+}
+
+@MainActor
+@Test func failedDropDoesNotLeaveBrokenLinks() async throws {
+    let f = try NotesFixture()
+    defer { f.cleanUp() }
+    let folder = f.challenge.folder
+    let notes = NotesModel(
+        challengeFolder: folder, library: f.library,
+        budget: StorageBudget(folder: folder, limit: 10))
+    notes.text = "draft"
+    let target = NoteDropTarget(tab: "context", text: notes.text, index: 0)
+    await target.insert([.bytes(try samplePNG())], into: notes, editor: nil)
+    #expect(notes.failureMessage != nil)
+    #expect(notes.text == "draft")
+    #expect(try notes.screenshots.files().isEmpty)
 }

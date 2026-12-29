@@ -8,9 +8,9 @@ nonisolated struct ScreenshotStore: Sendable {
     let folder: URL
     let budget: StorageBudget?
 
-    private func directory() throws -> URL {
+    private func directory(create: Bool = true) throws -> URL {
         let url = folder.appending(path: "prints", directoryHint: .isDirectory)
-        if !FileManager.default.fileExists(atPath: url.path) {
+        if create && !FileManager.default.fileExists(atPath: url.path) {
             try ProtectedFiles.createFolder(at: url)
         }
         let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
@@ -53,12 +53,18 @@ nonisolated struct ScreenshotStore: Sendable {
                 Result {
                     guard let data else { throw error ?? CocoaError(.fileReadUnknown) }
                     guard file else { return try save(data) }
-                    guard let url = URL(dataRepresentation: data, relativeTo: nil), url.isFileURL,
-                        try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
+                    guard let url = URL(dataRepresentation: data, relativeTo: nil)
                     else { throw CocoaError(.fileReadUnknown) }
-                    return try save(Data(contentsOf: url, options: .mappedIfSafe))
+                    return try importFile(url)
                 })
         }
+    }
+
+    func importFile(_ url: URL) throws -> URL {
+        guard url.isFileURL,
+            try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
+        else { throw CocoaError(.fileReadUnknown) }
+        return try save(Data(contentsOf: url, options: .mappedIfSafe))
     }
 
     func save(_ data: Data) throws -> URL {
@@ -79,9 +85,28 @@ nonisolated struct ScreenshotStore: Sendable {
         return url
     }
 
-    static func thumbnail(at url: URL) -> CGImage? {
+    /// Markdown is untrusted. Resolve a single filename inside this challenge,
+    /// never a remote image or a path outside its gallery.
+    func previewURL(for destination: URL) -> URL? {
+        let path = destination.relativeString
+        guard let prefix = ["prints/", "../prints/"].first(where: { path.hasPrefix($0) }),
+            let name = path.dropFirst(prefix.count).removingPercentEncoding,
+            !name.isEmpty, !name.hasPrefix("."), !name.contains("/"), !name.contains("\0"),
+            let root = try? directory(create: false)
+        else { return nil }
+        let url = root.appending(component: name, directoryHint: .notDirectory)
+        guard
+            let values = try? url.resourceValues(forKeys: [
+                .isRegularFileKey, .isSymbolicLinkKey, .contentTypeKey,
+            ]), values.isRegularFile == true, values.isSymbolicLink != true,
+            values.contentType?.conforms(to: .image) == true
+        else { return nil }
+        return url
+    }
+
+    static func thumbnail(at url: URL, size: Int = 480) -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        return thumbnail(source, size: 480)
+        return thumbnail(source, size: size)
     }
 
     private static func thumbnail(_ source: CGImageSource, size: Int) -> CGImage? {
