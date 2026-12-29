@@ -122,12 +122,12 @@ A challenge window has two columns: the terminal on the left, larger, and notes 
 | File | Open root folder in Finder | ⇧⌘O |
 | File | New terminal tab | ⌘T |
 | File | Close tab | ⌘W |
-| Edit | Copy, paste, find in terminal | macOS defaults |
-| View | Show or hide notes | ⌥⌘N |
+| Edit | Copy, paste, find in terminal | ⌘C, ⌘V, ⌘F (Enter or ⌘G for next, ⇧⌘G for previous, Esc to close) |
+| View | Show or hide notes | ⌥⌘N or ⌥⌘0 |
 | View | Terminal tab 1 to 9 | ⌘1 to ⌘9 |
 | View | Go to Context, Findings, Screenshots | ⌥⌘1, ⌥⌘2, ⌥⌘3 |
 | Terminal | Highlight input, highlight output, pause, send to Findings | See bottom bar |
-| Terminal | Clear screen | ⌘K |
+| Terminal | Clear screen and scrollback, keeping the cursor line (normal buffer only) | ⌘K |
 | Challenge | Mark as solved and record flag | ⇧⌘F |
 | Challenge | Back to library | ⌘[ |
 
@@ -611,7 +611,7 @@ The command actions require a completed command. Pause and selection work indepe
 ### E11 — Menu bar and shortcuts
 
 - [x] Add SwiftUI commands and shortcuts for creating CTFs and challenges, opening the root folder, managing terminal tabs and returning to the library
-- [ ] Complete the menus in [Interface](#interface), including notes visibility and navigation, terminal search and clear, and recording actions
+- [x] Add notes visibility and navigation, terminal search and clear, and recording actions to the menus
 - [ ] Check for conflicts with system and SwiftTerm shortcuts
 - [x] Disable tab commands outside a workspace and flag recording without a selected challenge
 - [ ] Verify availability and target selection for all commands across multiple windows
