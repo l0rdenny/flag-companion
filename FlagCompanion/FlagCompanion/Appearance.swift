@@ -180,6 +180,39 @@ struct AppearanceSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Label("Appearance", systemImage: "paintpalette").font(.title2.bold())
+            ThemePicker(app: $app, terminal: $terminal, sync: $sync)
+        }
+        .padding(22)
+        .frame(width: 690)
+    }
+}
+
+struct ThemeSelection {
+    var app: AppTheme
+    var terminal: AppTheme
+    var sync: Bool
+
+    init(_ defaults: UserDefaults = .standard) {
+        app = defaults.string(forKey: "appearance.app").flatMap(AppTheme.init(rawValue:)) ?? .companion
+        terminal = defaults.string(forKey: "appearance.terminal").flatMap(AppTheme.init(rawValue:)) ?? .companion
+        sync = defaults.object(forKey: "appearance.sync") as? Bool ?? true
+    }
+
+    func save(to defaults: UserDefaults) {
+        defaults.set(app.rawValue, forKey: "appearance.app")
+        defaults.set(terminal.rawValue, forKey: "appearance.terminal")
+        defaults.set(sync, forKey: "appearance.sync")
+    }
+}
+
+struct ThemePicker: View {
+    @Binding var app: AppTheme
+    @Binding var terminal: AppTheme
+    @Binding var sync: Bool
+    var previewFont: NSFont = .monospacedSystemFont(ofSize: 13, weight: .regular)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 5), spacing: 12) {
                 ForEach(AppTheme.allCases, id: \.self) { theme in
                     Button {
@@ -226,11 +259,9 @@ struct AppearanceSettings: View {
                 Text("ls").foregroundStyle(Color(rgb: palette.text))
                 Text("files/   notes/   logs/").foregroundStyle(Color(rgb: palette.ansi[12]))
             }
-            .font(.body.monospaced()).padding()
+            .font(Font(previewFont)).lineLimit(1).padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(rgb: palette.terminal), in: RoundedRectangle(cornerRadius: 8))
         }
-        .padding(22)
-        .frame(width: 690)
     }
 }
