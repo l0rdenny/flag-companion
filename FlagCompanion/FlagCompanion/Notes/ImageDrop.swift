@@ -7,6 +7,39 @@ import UniformTypeIdentifiers
 /// prints/ instead of becoming text attachments or absolute file paths.
 final class MarkdownTextView: NSTextView {
     weak var notes: NotesModel?
+    let live = LiveMarkdown()
+
+    // AppKit ignores paragraphSpacingBefore on the very first paragraph.
+    // Move both halves of the extra vertical inset above the first line.
+    var leadingImageHeight: CGFloat = 0 {
+        didSet {
+            guard oldValue != leadingImageHeight else { return }
+            textContainerInset = NSSize(width: 8, height: 8 + leadingImageHeight / 2)
+            invalidateTextContainerOrigin()
+        }
+    }
+
+    override var textContainerOrigin: NSPoint {
+        let origin = super.textContainerOrigin
+        return NSPoint(x: origin.x, y: origin.y + leadingImageHeight / 2)
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        live.schedule(self)
+        return ok
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let ok = super.resignFirstResponder()
+        live.schedule(self)
+        return ok
+    }
+
+    override func setFrameSize(_ size: NSSize) {
+        super.setFrameSize(size)
+        live.schedule(self)
+    }
     private var dropIndex: Int? {
         didSet { if dropIndex != oldValue { needsDisplay = true } }
     }
@@ -59,6 +92,7 @@ final class MarkdownTextView: NSTextView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
+        live.draw(in: self, dirtyRect: dirtyRect)
         guard let index = dropIndex, let window else { return }
         let caret = firstRect(
             forCharacterRange: NSRange(location: index, length: 0), actualRange: nil)

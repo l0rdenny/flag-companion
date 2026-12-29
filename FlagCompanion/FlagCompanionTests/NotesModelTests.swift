@@ -463,3 +463,44 @@ private func samplePNG() throws -> Data {
     #expect(notes.text == "draft")
     #expect(try notes.screenshots.files().isEmpty)
 }
+
+@MainActor
+@Test func liveMarkdownPreservesSourceAndRevealsTheLineBeingEdited() throws {
+    let fixture = try NotesFixture()
+    defer { fixture.cleanUp() }
+    let notes = fixture.makeNotes()
+    let markdown =
+        "# Findings\n🔎 **Result** and *notes*\n\u{60}\u{60}\u{60}\n**literal**\n\u{60}\u{60}\u{60}"
+    let text = markdown as NSString
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 460, height: 280), styleMask: [.borderless],
+        backing: .buffered, defer: false)
+    let view = MarkdownTextView.scrollableTextView()
+    let editor = try #require(view.documentView as? MarkdownTextView)
+    editor.notes = notes
+    editor.isRichText = false
+    editor.string = markdown
+    window.contentView = view
+    window.makeFirstResponder(editor)
+    editor.setSelectedRange(NSRange(location: 2, length: 0))
+    let storage = try #require(editor.textStorage)
+    func color(_ index: Int) -> NSColor? {
+        storage.attribute(.foregroundColor, at: index, effectiveRange: nil) as? NSColor
+    }
+    editor.live.render(editor)
+    let stars = text.range(of: "**Result").location
+    #expect(color(0) != .clear)
+    #expect(color(stars) == .clear)
+    #expect(color(text.range(of: "**literal").location) != .clear)
+    let bold = try #require(storage.attribute(.font, at: stars + 2, effectiveRange: nil) as? NSFont)
+    #expect(NSFontManager.shared.traits(of: bold).contains(.boldFontMask))
+    editor.setSelectedRange(NSRange(location: stars + 3, length: 0))
+    editor.live.render(editor)
+    #expect(color(stars) != .clear)
+    #expect(color(0) == .clear)
+    #expect(editor.selectedRange().location == stars + 3)
+    #expect(editor.string == markdown)
+    notes.text = editor.string
+    notes.saveNow()
+    #expect(try fixture.fileText("context") == markdown)
+}

@@ -15,7 +15,7 @@ When you come back to a challenge, it can be hard to tell which command produced
 3. With zsh, run `pwd` and `false`. Write a note in **Findings** and close the tab with ⌘W.
 4. In the library, choose **Show in Finder** from the challenge’s context menu. Check `notes/findings.md` and the new file in `logs/`. With shell integration working, the two commands should have exit codes 0 and 1.
 
-You can preview Markdown, add custom note tabs and record a flag from the library. The setup assistant is still planned. See the [v0.1 backlog](docs/spec-v0.1.md#v01-backlog).
+Notes format Markdown as you type. Move the cursor to a line to reveal its syntax. Click the eye for a read-only preview. You can add custom note tabs and record a flag from the library. The setup assistant is still planned. See the [v0.1 backlog](docs/spec-v0.1.md#v01-backlog).
 
 ## Library and appearance
 

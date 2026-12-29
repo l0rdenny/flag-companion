@@ -85,13 +85,10 @@ private struct EditorView: NSViewRepresentable {
     }
 
     func updateNSView(_ view: NSScrollView, context: Context) {
-        guard let editor = view.documentView as? NSTextView else { return }
-        if editor.string != text && !editor.hasMarkedText() { editor.string = text }
-        let color = NSColor(rgb: theme.palette.text)
-        if editor.textColor != color {
-            editor.textColor = color
-            editor.insertionPointColor = NSColor(rgb: theme.palette.accent)
-        }
+        guard let editor = view.documentView as? MarkdownTextView else { return }
+        let changed = editor.string != text && !editor.hasMarkedText()
+        if changed { editor.string = text }
+        editor.live.schedule(editor, theme: theme, changed: changed)
         context.coordinator.updateScroll()
     }
 
@@ -105,7 +102,14 @@ private struct EditorView: NSViewRepresentable {
         }
 
         func textDidChange(_ notification: Notification) {
-            if let editor = notification.object as? NSTextView { text.wrappedValue = editor.string }
+            guard let editor = notification.object as? MarkdownTextView else { return }
+            text.wrappedValue = editor.string
+            editor.live.schedule(editor, changed: true)
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let editor = notification.object as? MarkdownTextView else { return }
+            editor.live.schedule(editor)
         }
 
         @objc func updateScroll() {
