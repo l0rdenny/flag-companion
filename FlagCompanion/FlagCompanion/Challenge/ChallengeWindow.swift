@@ -13,6 +13,7 @@ struct ChallengeWindow: View {
     let library: LibraryModel
     let challengeFolder: URL
     @State private var budget: StorageBudget?
+    @State private var restored: RestoredTerminals?
 
     init(challengeFolder: URL, library: LibraryModel) {
         self.challengeFolder = challengeFolder
@@ -22,13 +23,15 @@ struct ChallengeWindow: View {
     var body: some View {
         Group {
             if let budget {
-                OpenChallenge(challengeFolder: challengeFolder, library: library, budget: budget)
+                OpenChallenge(challengeFolder: challengeFolder, library: library, budget: budget, restored: restored)
             } else {
                 ProgressView("Checking challenge storage…")
             }
         }
         .task {
             guard budget == nil else { return }
+            restored = await ChallengeWorkspace.restoration(for: challengeFolder)
+            guard !Task.isCancelled else { return }
             let limit =
                 library.challenge(at: challengeFolder)?.metadata.storageLimitBytes
                 ?? StorageBudget.defaultLimit
@@ -44,12 +47,14 @@ struct ChallengeWindow: View {
 private struct OpenChallenge: View {
     let library: LibraryModel
     @Environment(\.appTheme) private var theme
+    let restored: RestoredTerminals?
     @State private var workspace: ChallengeWorkspace
     @SceneStorage("workspace.notesVisible") private var notesVisible = true
     @State private var notes: NotesModel
     @Environment(\.scenePhase) private var phase
 
-    init(challengeFolder: URL, library: LibraryModel, budget: StorageBudget) {
+    init(challengeFolder: URL, library: LibraryModel, budget: StorageBudget, restored: RestoredTerminals?) {
+        self.restored = restored
         self.library = library
         let model = NotesModel(challengeFolder: challengeFolder, library: library, budget: budget)
         _workspace = State(
@@ -129,13 +134,13 @@ private struct OpenChallenge: View {
         }
         .focusedSceneValue(\.challengeWorkspace, workspace)
         .focusedSceneValue(\.notesVisible, $notesVisible)
-        .onAppear { if workspace.tabs.isEmpty { workspace.openTab() } }
+        .onAppear { workspace.openInitialTabs(restored) }
         .onChange(of: phase) { _, phase in
             if phase == .active {
                 Task.detached { [budget = workspace.budget] in budget.refresh() }
             }
         }
-        .onDisappear { workspace.closeAllTabs() }
+        .onDisappear { workspace.saveAndCloseTabs() }
         .onChange(of: workspace.isLeaving) { _, leaving in
             if leaving { library.returnToLibrary() }
         }

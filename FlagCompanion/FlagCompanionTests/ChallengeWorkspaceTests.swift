@@ -8,7 +8,10 @@ import Testing
 
 /// Records what the workspace asks of a terminal, without starting a shell.
 @MainActor
-private final class FakeTerminal: TerminalEmulating {
+private final class FakeTerminal: TerminalEmulating, TerminalHistoryDisplaying {
+    var reportedDirectory: URL?
+    var history = ""
+    func displayHistory(_ text: String) { history = text }
     let view = NSView()
     var hasRunningCommand = false
     var onExit: (() -> Void)?
@@ -543,4 +546,61 @@ private func logLines(of tab: TerminalTab, in folder: URL) async throws -> [LogL
     fixture.workspace.selectTab(atPosition: 0)
     #expect(fixture.workspace.searchRequest == nil)
     fixture.workspace.closeAllTabs()
+}
+
+@MainActor
+@Test func restoresRecordedTabsWithoutReplayingInputOrDuplicatingLogs() async throws {
+    let folder = try temporaryChallengeFolder()
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer {
+        defaults.removePersistentDomain(forName: suite)
+        try? FileManager.default.removeItem(at: folder)
+    }
+    let subfolder = folder.appending(path: "files/work", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: subfolder, withIntermediateDirectories: true)
+    func makeWorkspace() -> ChallengeWorkspace {
+        ChallengeWorkspace(challengeFolder: folder, preferences: defaults,
+                           shellIntegration: nil, makeTerminal: { FakeTerminal() })
+    }
+    let first = makeWorkspace()
+    first.openInitialTabs(nil)
+    first.openTab()
+    first.openTab()
+    let closed = first.tabs[1]
+    first.requestClose(closed)
+    await closed.recording?.value
+    let left = first.tabs[0], right = first.tabs[1]
+    left.name = "local"
+    right.name = "notes"
+    let a = try #require(left.terminal as? FakeTerminal)
+    let b = try #require(right.terminal as? FakeTerminal)
+    a.reportedDirectory = subfolder
+    a.prints("\u{1B}]133;C;cmdline_url=ls\u{07}alpha\u{1B}]133;D;0\u{07}")
+    b.prints("beta")
+    right.togglePause()
+    b.prints("private")
+    first.reorderTabs([right.id, left.id])
+    first.selectTab(atPosition: 0)
+    first.saveAndCloseTabs()
+
+    let second = makeWorkspace()
+    second.openInitialTabs(await ChallengeWorkspace.restoration(for: folder, preferences: defaults))
+    #expect(second.tabs.map(\.name) == ["notes", "local"])
+    #expect(second.selectedTab?.name == "notes")
+    let restored = try #require(second.tabs.first)
+    #expect(restored.isPaused)
+    #expect((restored.terminal as? FakeTerminal)?.history == "beta")
+    let local = try #require(second.tabs.last?.terminal as? FakeTerminal)
+    #expect(local.history == "$ ls\nalpha")
+    #expect(local.startedLaunch?.currentDirectory == subfolder.resolvingSymlinksInPath().path)
+    #expect(restored.number > right.number)
+    let logs = second.tabs.map { $0.sessionLogs.last! }
+    second.saveAndCloseTabs()
+    let third = await ChallengeWorkspace.restoration(for: folder, preferences: defaults)
+    #expect(third?.history == ["beta", "$ ls\nalpha"])
+    for file in logs {
+        let data = try String(contentsOf: folder.appending(path: "logs/" + file), encoding: .utf8)
+        #expect(!data.contains("alpha") && !data.contains("beta"))
+    }
 }

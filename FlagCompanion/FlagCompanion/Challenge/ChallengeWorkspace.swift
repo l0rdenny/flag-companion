@@ -11,6 +11,7 @@ import TerminalKit
 final class TerminalTab: Identifiable {
     let id = UUID()
     let number: Int
+    @ObservationIgnored var sessionLogs: [String] = []
     var isUntracked = false
     var recordingOverflow = false
     var writeFailed = false
@@ -125,9 +126,39 @@ final class ChallengeWorkspace {
 
     var selectedTab: TerminalTab? { tabs.first { $0.id == selectedTabID } }
 
-    func openTab() {
+    private static var pendingWrites: [URL: Task<Void, Never>] = [:]
+
+    static func restoration(for folder: URL, preferences: UserDefaults = .standard) async -> RestoredTerminals? {
+        await pendingWrites[folder]?.value
+        guard let layout = TerminalLayout.load(folder, from: preferences) else { return nil }
+        return await Task.detached { RestoredTerminals(layout: layout, folder: folder) }.value
+    }
+
+    func openInitialTabs(_ restored: RestoredTerminals?) {
+        guard tabs.isEmpty else { return }
+        guard let restored, !restored.layout.tabs.isEmpty else { openTab(); return }
+        nextTabNumber = max(nextTabNumber, LogFiles.nextTerminalNumber(in: challengeFolder.appending(path: "logs")))
+        for (saved, history) in zip(restored.layout.tabs, restored.history) {
+            openTab(saved: saved, history: history)
+        }
+        if tabs.indices.contains(restored.layout.selected) {
+            selectedTabID = tabs[restored.layout.selected].id
+        }
+    }
+
+    func openTab() { openTab(saved: nil, history: "") }
+
+    private func openTab(saved: TerminalLayout.Tab?, history: String) {
         let tab = TerminalTab(number: nextTabNumber, terminal: makeTerminal())
-        let policy = RecordingPreferences(preferences)
+        if let saved { tab.name = saved.name }
+        let file = logFile(for: tab)
+        tab.sessionLogs = Array(((saved?.logs ?? []) + [file.lastPathComponent]).suffix(32))
+        let directory = TerminalLayout.localDirectory(saved?.directory, under: filesFolder) ?? filesFolder
+        var policy = RecordingPreferences(preferences)
+        if let saved { policy.startPaused = saved.paused || policy.startPaused }
+        if !history.isEmpty {
+            (tab.terminal as? any TerminalHistoryDisplaying)?.displayHistory(history)
+        }
         tab.isPaused = policy.startPaused
         nextTabNumber += 1
         // `exit` in the shell closes its tab, like macOS Terminal.
@@ -135,8 +166,8 @@ final class ChallengeWorkspace {
             if let tab { self?.remove(tab) }
         }
         tab.recording = SessionRecording.start(
-            tabNumber: tab.number, output: tab.terminal.output, logFile: logFile(for: tab),
-            sessionStart: sessionStart(for: tab),
+            tabNumber: tab.number, output: tab.terminal.output, logFile: file,
+            sessionStart: sessionStart(for: tab, directory: directory),
             budget: budget, policy: policy,
             onFailure: { [weak self] in
                 tab.writeFailed = true
@@ -154,7 +185,7 @@ final class ChallengeWorkspace {
             },
             endReason: { tab.closedByApp ? .closed : .shellExited })
         tab.terminal.start(
-            ShellLaunch.login(shell: shell, in: filesFolder, integration: shellIntegration))
+            ShellLaunch.login(shell: shell, in: directory, integration: shellIntegration))
         tabs.append(tab)
         selectedTabID = tab.id
     }
@@ -190,6 +221,25 @@ final class ChallengeWorkspace {
         isLeaving = true
     }
 
+    func saveAndCloseTabs() {
+        let saved = tabs.map { tab in
+            let screen = tab.terminal as? any TerminalHistoryDisplaying
+            let directory = tab.canRecord && !tab.writeFailed
+                ? TerminalLayout.localDirectory(screen?.reportedDirectory, under: filesFolder) : nil
+            return TerminalLayout.Tab(name: tab.name, paused: tab.isPaused,
+                                      logs: tab.sessionLogs, directory: directory)
+        }
+        let selected = tabs.firstIndex { $0.id == selectedTabID } ?? 0
+        TerminalLayout(tabs: saved, selected: selected).save(challengeFolder, to: preferences)
+        let writers = tabs.compactMap { $0.recording }
+        closeAllTabs()
+        // An immediate reopen must see the final buffered output and new log numbers.
+        Self.pendingWrites[challengeFolder] = Task { [challengeFolder] in
+            for writer in writers { await writer.value }
+            Self.pendingWrites[challengeFolder] = nil
+        }
+    }
+
     /// Ends every shell, for example when the window closes.
     func closeAllTabs() {
         for tab in tabs {
@@ -211,10 +261,10 @@ final class ChallengeWorkspace {
         .appending(path: "t\(tab.number)-\(name).jsonl")
     }
 
-    private func sessionStart(for tab: TerminalTab) -> SessionStart {
+    private func sessionStart(for tab: TerminalTab, directory: URL) -> SessionStart {
         SessionStart(
             term: "t\(tab.number)", tabName: tab.name, shell: shell,
-            cwd: (filesFolder.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath,
+            cwd: (directory.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath,
             host: Self.hostName, appVersion: Self.appVersion,
             integration: shellIntegration != nil && URL(filePath: shell).lastPathComponent == "zsh")
     }
