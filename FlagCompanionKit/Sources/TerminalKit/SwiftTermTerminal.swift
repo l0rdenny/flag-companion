@@ -177,4 +177,20 @@ extension SwiftTermTerminal: TerminalScreen {
     public func endSearch() {
         terminalView.clearSearch()
     }
+
+    public func clearScreen() {
+        let terminal = terminalView.getTerminal()
+        guard !terminal.isCurrentBufferAlternate else { return }
+        endSearch()
+        Self.movePromptToTop(terminal)
+        terminalView.clearScrollback()
+        terminalView.gutter.needsDisplay = true
+    }
+
+    // Leave the current input line intact, without injecting escapes into the PTY stream.
+    static func movePromptToTop(_ terminal: Terminal) {
+        guard !terminal.isCurrentBufferAlternate else { return }
+        for _ in 0..<terminal.buffer.y { terminal.scroll() }
+        terminal.buffer.y = 0
+    }
 }

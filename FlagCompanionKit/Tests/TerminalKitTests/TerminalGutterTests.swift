@@ -13,3 +13,20 @@ import Testing
     #expect(TerminalGutter.commandRow(for: "xxd enc", in: terminal) == 0)
     #expect(TerminalGutter.commandRow(for: "missing", in: terminal) == nil)
 }
+
+@MainActor
+@Test func clearPreservesInputAndDoesNotAlterAlternateScreen() throws {
+    let host = HeadlessTerminal { _ in }
+    let terminal = try #require(host.terminal)
+    terminal.feed(text: "old output\r\n$ pending")
+    SwiftTermTerminal.movePromptToTop(terminal)
+    terminal.clearScrollback()
+    #expect(terminal.getLine(row: 0)?.translateToString(trimRight: true) == "$ pending")
+    #expect(terminal.buffer.y == 0)
+    #expect(terminal.buffer.x == 9)
+    terminal.feed(text: "\u{1B}[?1049h\u{1B}[3;1Heditor")
+    #expect(terminal.isCurrentBufferAlternate)
+    SwiftTermTerminal.movePromptToTop(terminal)
+    #expect(terminal.buffer.y == 2)
+    #expect(terminal.getLine(row: 2)?.translateToString(trimRight: true) == "editor")
+}

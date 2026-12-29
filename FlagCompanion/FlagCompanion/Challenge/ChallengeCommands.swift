@@ -59,6 +59,13 @@ struct ChallengeCommands: Commands {
                 .disabled(workspace?.selectedScreen == nil)
         }
         CommandMenu("Terminal") {
+            Button("Clear Screen") {
+                workspace?.searchRequest = nil
+                workspace?.selectedScreen?.clearScreen()
+            }
+            .keyboardShortcut("k")
+            .disabled(workspace?.selectedScreen == nil || workspace?.selectedTab?.isUntracked == true)
+            Divider()
             RecordingButtons(tab: workspace?.selectedTab, notes: workspace?.notes)
         }
         CommandGroup(after: .windowArrangement) {

@@ -43,4 +43,5 @@ public protocol TerminalEmulating: AnyObject {
 public protocol TerminalScreen: AnyObject {
     func find(_ text: String, backwards: Bool) -> Bool
     func endSearch()
+    func clearScreen()
 }
