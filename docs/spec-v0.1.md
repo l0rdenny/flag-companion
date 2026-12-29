@@ -1,6 +1,6 @@
 # Flag Companion — v0.1 Specification
 
-*Last updated: 2026-12-20*
+*Last updated: 2026-12-29*
 
 ## Implementation status
 
@@ -10,7 +10,9 @@ This document describes the v0.1 target. The [backlog](#v01-backlog) tracks indi
 | --- | --- | --- |
 | Implemented | E0, E2, E5, E6, E8 | Project foundation, library, parser, JSONL recording and Markdown notes |
 | Experiment documented | E1 | [PTY relay](../spikes/pty-relay/NOTES.md) covers zsh, vim, resize and process exit. Some learning exercises remain unverified. |
-| Partial | E3, E4, E11, E12 | Root selection, tabbed terminals, several shortcuts and permission tests exist. Setup, appearance controls, remaining commands and the privacy audit are open. |
+| Implemented, manual acceptance pending | E3 | Six-step setup, recording preferences and Settings. Verify the first launch and relaunch in the macOS app. |
+| Implemented, manual acceptance pending | E4 | Settings → Appearance supports installed fixed-pitch fonts (9–32 pt, system mono at 13 pt by default) and terminal themes. Verify resizing across three live tabs. |
+| Partial | E11, E12 | Remaining commands and the privacy audit are open. |
 | Acceptance checks passed | E7 | Alternate-screen gaps, interactive SSH, timed SSH flush and sanitized JSONL replay verified. Alias comparison remains open. |
 | Implemented, partial manual acceptance | E10 | Highlights, undo, Findings persistence, local pause and live SSH evidence verified. Check remaining shortcuts and Findings feedback. |
 | Pending in the app | E9 | Screenshot management |
@@ -133,7 +135,7 @@ Before finalizing shortcuts, check for conflicts with system defaults and with S
 
 ## First-run setup
 
-On first launch, a five-step assistant prepares the app for recording. Every choice can be changed later in Settings (⌘,).
+On first launch, a six-step assistant prepares the app for recording. Every choice can be changed later in Settings (⌘,).
 
 1. **Welcome.** Explains in three lines what the app does and what it records: confirmed commands and their output. States clearly that keystrokes are never recorded.
 2. **Root folder.** The user picks or creates the folder where CTFs live (suggestion: `~/CTFs`). It can live inside an Obsidian vault. The app creates the folder with permission `0700`.
@@ -142,9 +144,10 @@ On first launch, a five-step assistant prepares the app for recording. Every cho
     - Record output: yes (default) or commands only.
     - Show the default [challenge storage budget](#challenge-storage-budget). Creating a challenge requires no storage decision.
     - Start new terminals recording: yes (default) or paused.
-5. **Summary.** Shows the choices and a button to create the first CTF.
+5. **Appearance.** Preview the app theme and optionally choose a separate terminal theme. Save both only when setup finishes.
+6. **Summary.** Shows the choices and a button to create the first CTF.
 
-In v0.2, a sixth step is added: "Do you want to encrypt session logs?", with a choice between syncing the key through iCloud Keychain or exporting it (see "Security and privacy").
+In v0.2, a seventh step is added: "Do you want to encrypt session logs?", with a choice between syncing the key through iCloud Keychain or exporting it (see "Security and privacy").
 
 Preferences are stored in `UserDefaults`. No configuration goes inside the root folder, so it remains user content only.
 
@@ -482,14 +485,14 @@ The 14 epics are listed in suggested order. A checked task has implementation or
 
 ### E3 — First-run setup
 
-- [ ] Detect first launch
-- [ ] Assistant with the five steps from "First-run setup"
+- [x] Detect first launch
+- [x] Assistant with the six steps from "First-run setup"
 - [x] Root folder selection with `NSOpenPanel` (including creating a new folder)
 - [x] Detect the login shell with `UserShell.path()` and persist the root path in `UserDefaults`
-- [ ] Warn when structured zsh recording is unavailable
-- [ ] Save and apply recording preferences for output and initial pause state
+- [x] Warn when structured zsh recording is unavailable
+- [x] Save and apply recording preferences for output and initial pause state
 - [x] Apply the default challenge allowance automatically and persist per-challenge increases
-- [ ] Settings window (⌘,) with the same options
+- [x] Settings window (⌘,) with the same options
 
 **Done when:** deleting the preferences and reopening the app leads back to the assistant, and the choices made there appear in Settings.
 
@@ -502,7 +505,7 @@ The 14 epics are listed in suggested order. A checked task has implementation or
 - [x] Ask before closing a tab with a running process
 - [x] Keep processes alive when switching tabs
 - [x] Use a monospaced font and follow the system appearance
-- [ ] Let the user choose the terminal font and theme
+- [x] Let the user choose the terminal font and theme
 - [x] Split window: terminal on the left, notes on the right, resizable
 
 **Done when:** you can work on a challenge with three tabs, including `vim` and `ssh`, with no noticeable difference from macOS Terminal.
