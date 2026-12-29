@@ -12,6 +12,11 @@ struct ChallengeCommands: Commands {
         workspace?.notes?.select(tab)
     }
 
+    private func canSelect(_ position: Int) -> Bool {
+        guard let workspace else { return false }
+        return position == 8 ? !workspace.tabs.isEmpty : workspace.tabs.indices.contains(position)
+    }
+
     var body: some Commands {
         CommandGroup(after: .newItem) {
             Divider()
@@ -25,10 +30,16 @@ struct ChallengeCommands: Commands {
                 .disabled(workspace?.selectedTab == nil)
         }
         CommandGroup(after: .toolbar) {
+            Button(notesVisible == true ? "Hide Notes" : "Show Notes") {
+                notesVisible = !(notesVisible ?? false)
+            }
+            .keyboardShortcut("n", modifiers: [.command, .option])
+            .disabled(notesVisible == nil)
+            Divider()
             ForEach(0..<9, id: \.self) { position in
                 Button("Show Tab \(position + 1)") { workspace?.selectTab(atPosition: position) }
                     .keyboardShortcut(KeyEquivalent(Character("\(position + 1)")))
-                    .disabled(workspace == nil)
+                    .disabled(!canSelect(position))
             }
             Divider()
             Button("Show Context") { showNoteTab("context") }
