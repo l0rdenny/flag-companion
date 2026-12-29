@@ -12,7 +12,8 @@ This document describes the v0.1 target. The [backlog](#v01-backlog) tracks indi
 | Experiment documented | E1 | [PTY relay](../spikes/pty-relay/NOTES.md) covers zsh, vim, resize and process exit. Some learning exercises remain unverified. |
 | Implemented, manual acceptance pending | E3 | Six-step setup, recording preferences and Settings. Verify the first launch and relaunch in the macOS app. |
 | Implemented, manual acceptance pending | E4 | Settings → Appearance supports installed fixed-pitch fonts (9–32 pt, system mono at 13 pt by default) and terminal themes. Verify resizing across three live tabs. |
-| Partial | E11, E12 | Remaining commands and the privacy audit are open. |
+| Acceptance checks passed | E11 | Menu and shortcut validation reported by the user. |
+| Partial | E12 | The privacy audit is open. |
 | Acceptance checks passed | E7 | Alternate-screen gaps, interactive SSH, timed SSH flush and sanitized JSONL replay verified. Alias comparison remains open. |
 | Implemented, partial manual acceptance | E10 | Highlights, undo, Findings persistence, local pause and live SSH evidence verified. Check remaining shortcuts and Findings feedback. |
 | Pending in the app | E9 | Screenshot management |
@@ -75,7 +76,7 @@ v0.1 is done when a real picoCTF challenge can be solved entirely inside the app
 | Search across challenges | v0.3 |
 | bash and fish support | v0.3 |
 | iPhone companion to reread sessions | Later |
-| Restore terminals when reopening the app | Later |
+| Resume live processes or reconnect remote sessions | Later |
 
 ## Interface
 
@@ -86,6 +87,12 @@ A challenge window has two columns: the terminal on the left, larger, and notes 
 1. **Library** (home screen): list of CTFs and, inside each one, its challenges with name, category and status. Buttons for new CTF and new challenge.
 2. **Challenge window**: opens when a challenge is selected. The back button (←) returns to the library.
 3. **Settings** (⌘,): standard macOS window with the first-run choices.
+
+**Reopening a challenge**
+
+Leaving the workspace saves the open tabs, their order, names, selected tab, pause flags and log references in local preferences keyed by the challenge path. A manually closed tab stays closed. Without saved layout metadata the app starts with one new tab. A reported local subdirectory of `files/` is restored if still available and recording was active, otherwise the shell starts in `files/`. The start-paused preference always takes precedence.
+
+Each tab displays recent recorded text above a new shell. The app reads up to 512 KiB from the newest 32 linked logs per tab and renders up to 64 KiB of transcript. It skips unreadable entries and strips terminal controls. Restoring a tab never sends previous commands to the shell or copies replayed text into the new log. Processes, remote connections, interactive screens and unsubmitted input are not restored.
 
 **Terminal column**
 
@@ -504,6 +511,7 @@ The 14 epics are listed in suggested order. A checked task has implementation or
 - [x] Tabs: create (⌘T), close (⌘W), switch (⌘1 to ⌘9), rename by double-clicking
 - [x] Ask before closing a tab with a running process
 - [x] Keep processes alive when switching tabs
+- [x] Restore the layout and recent recorded history of open tabs on challenge re-entry
 - [x] Use a monospaced font and follow the system appearance
 - [x] Let the user choose the terminal font and theme
 - [x] Split window: terminal on the left, notes on the right, resizable
@@ -612,9 +620,9 @@ The command actions require a completed command. Pause and selection work indepe
 
 - [x] Add SwiftUI commands and shortcuts for creating CTFs and challenges, opening the root folder, managing terminal tabs and returning to the library
 - [x] Add notes visibility and navigation, terminal search and clear, and recording actions to the menus
-- [ ] Check for conflicts with system and SwiftTerm shortcuts
+- [x] Check for conflicts with system and SwiftTerm shortcuts
 - [x] Disable tab commands outside a workspace and flag recording without a selected challenge
-- [ ] Verify availability and target selection for all commands across multiple windows
+- [x] Verify availability and target selection for all commands across multiple windows
 - [x] Mark challenge as solved and record the flag (⇧⌘F)
 
 **Done when:** you can solve an entire challenge using only the keyboard.
