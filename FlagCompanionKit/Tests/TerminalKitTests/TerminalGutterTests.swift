@@ -30,3 +30,18 @@ import Testing
     #expect(terminal.buffer.y == 2)
     #expect(terminal.getLine(row: 2)?.translateToString(trimRight: true) == "editor")
 }
+
+@MainActor
+@Test func restoredTextCannotSendTerminalControlSequences() {
+    let text = SwiftTermTerminal.historyText("one\r\n\u{1B}]52;bad\u{7}\u{9B}2J")
+    #expect(text.hasPrefix("one\r\n]52;bad2J"))
+    #expect(!text.contains("\u{1B}"))
+}
+
+@MainActor
+@Test func restoredHistoryIsSearchableBeforeStartingShell() {
+    let terminal = SwiftTermTerminal()
+    terminal.displayHistory("$ ls\nprevious-result")
+    #expect(terminal.find("previous-result", backwards: true))
+    terminal.endSearch()
+}

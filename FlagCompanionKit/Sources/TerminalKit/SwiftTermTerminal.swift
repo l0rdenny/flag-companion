@@ -194,3 +194,25 @@ extension SwiftTermTerminal: TerminalScreen {
         terminal.buffer.y = 0
     }
 }
+
+extension SwiftTermTerminal: TerminalHistoryDisplaying {
+    public var reportedDirectory: URL? {
+        guard let value = terminalView.getTerminal().hostCurrentDirectory,
+              let url = URL(string: value), url.isFileURL else { return nil }
+        return URL(filePath: url.path, directoryHint: .isDirectory)
+    }
+
+    public func displayHistory(_ text: String) {
+        // No send(), process input or dataReceived: history belongs only to the display.
+        terminalView.feed(text: Self.historyText(text))
+    }
+
+    static func historyText(_ text: String) -> String {
+        // Logs can be edited outside the app. Never interpret embedded terminal controls.
+        let safe = text.unicodeScalars.filter {
+            $0 == "\n" || $0 == "\t" || !CharacterSet.controlCharacters.contains($0)
+        }
+        let body = String(safe).replacingOccurrences(of: "\n", with: "\r\n")
+        return body + (body.hasSuffix("\n") ? "" : "\r\n") + "── Restored history · New shell ──\r\n"
+    }
+}

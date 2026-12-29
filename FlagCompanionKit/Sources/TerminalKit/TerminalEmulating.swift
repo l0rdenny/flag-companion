@@ -45,3 +45,10 @@ public protocol TerminalScreen: AnyObject {
     func endSearch()
     func clearScreen()
 }
+
+/// Displays prior, recorded text before starting a fresh shell.
+@MainActor
+public protocol TerminalHistoryDisplaying: AnyObject {
+    var reportedDirectory: URL? { get }
+    func displayHistory(_ text: String)
+}
