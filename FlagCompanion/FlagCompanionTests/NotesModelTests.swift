@@ -46,7 +46,11 @@ struct NotesFixture {
     let notes = fixture.makeNotes(saveDelay: .milliseconds(20))
     notes.text = "xor key 0x42"
     #expect(try fixture.fileText("context") == "")
-    try await Task.sleep(for: .milliseconds(300))
+    // Other tests can occupy the main actor before the debounce task even starts.
+    let deadline = ContinuousClock.now + .seconds(10)
+    while notes.hasUnsavedChanges && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+    }
     #expect(try fixture.fileText("context") == "xor key 0x42")
     #expect(!notes.hasUnsavedChanges)
 }
