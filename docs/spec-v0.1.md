@@ -1,6 +1,6 @@
 # Flag Companion — v0.1 Specification
 
-*Last updated: 2026-12-20*
+*Last updated: 2026-12-29*
 
 ## Implementation status
 
@@ -10,7 +10,10 @@ This document describes the v0.1 target. The [backlog](#v01-backlog) tracks indi
 | --- | --- | --- |
 | Implemented | E0, E2, E5, E6, E8 | Project foundation, library, parser, JSONL recording and Markdown notes |
 | Experiment documented | E1 | [PTY relay](../spikes/pty-relay/NOTES.md) covers zsh, vim, resize and process exit. Some learning exercises remain unverified. |
-| Partial | E3, E4, E11, E12 | Root selection, tabbed terminals, several shortcuts and permission tests exist. Setup, appearance controls, remaining commands and the privacy audit are open. |
+| Implemented, manual acceptance pending | E3 | Six-step setup, recording preferences and Settings. Verify the first launch and relaunch in the macOS app. |
+| Implemented, manual acceptance pending | E4 | Settings → Appearance supports installed fixed-pitch fonts (9–32 pt, system mono at 13 pt by default) and terminal themes. Verify resizing across three live tabs. |
+| Acceptance checks passed | E11 | Menu and shortcut validation reported by the user. |
+| Partial | E12 | The privacy audit is open. |
 | Acceptance checks passed | E7 | Alternate-screen gaps, interactive SSH, timed SSH flush and sanitized JSONL replay verified. Alias comparison remains open. |
 | Implemented, partial manual acceptance | E10 | Highlights, undo, Findings persistence, local pause and live SSH evidence verified. Check remaining shortcuts and Findings feedback. |
 | Pending in the app | E9 | Screenshot management |
@@ -73,7 +76,7 @@ v0.1 is done when a real picoCTF challenge can be solved entirely inside the app
 | Search across challenges | v0.3 |
 | bash and fish support | v0.3 |
 | iPhone companion to reread sessions | Later |
-| Restore terminals when reopening the app | Later |
+| Resume live processes or reconnect remote sessions | Later |
 
 ## Interface
 
@@ -84,6 +87,12 @@ A challenge window has two columns: the terminal on the left, larger, and notes 
 1. **Library** (home screen): list of CTFs and, inside each one, its challenges with name, category and status. Buttons for new CTF and new challenge.
 2. **Challenge window**: opens when a challenge is selected. The back button (←) returns to the library.
 3. **Settings** (⌘,): standard macOS window with the first-run choices.
+
+**Reopening a challenge**
+
+Leaving the workspace saves the open tabs, their order, names, selected tab, pause flags and log references in local preferences keyed by the challenge path. A manually closed tab stays closed. Without saved layout metadata the app starts with one new tab. A reported local subdirectory of `files/` is restored if still available and recording was active, otherwise the shell starts in `files/`. The start-paused preference always takes precedence.
+
+Each tab displays recent recorded text above a new shell. The app reads up to 512 KiB from the newest 32 linked logs per tab and renders up to 64 KiB of transcript. It skips unreadable entries and strips terminal controls. Restoring a tab never sends previous commands to the shell or copies replayed text into the new log. Processes, remote connections, interactive screens and unsubmitted input are not restored.
 
 **Terminal column**
 
@@ -120,12 +129,12 @@ A challenge window has two columns: the terminal on the left, larger, and notes 
 | File | Open root folder in Finder | ⇧⌘O |
 | File | New terminal tab | ⌘T |
 | File | Close tab | ⌘W |
-| Edit | Copy, paste, find in terminal | macOS defaults |
-| View | Show or hide notes | ⌥⌘N |
+| Edit | Copy, paste, find in terminal | ⌘C, ⌘V, ⌘F (Enter or ⌘G for next, ⇧⌘G for previous, Esc to close) |
+| View | Show or hide notes | ⌥⌘N or ⌥⌘0 |
 | View | Terminal tab 1 to 9 | ⌘1 to ⌘9 |
 | View | Go to Context, Findings, Screenshots | ⌥⌘1, ⌥⌘2, ⌥⌘3 |
 | Terminal | Highlight input, highlight output, pause, send to Findings | See bottom bar |
-| Terminal | Clear screen | ⌘K |
+| Terminal | Clear screen and scrollback, keeping the cursor line (normal buffer only) | ⌘K |
 | Challenge | Mark as solved and record flag | ⇧⌘F |
 | Challenge | Back to library | ⌘[ |
 
@@ -133,7 +142,7 @@ Before finalizing shortcuts, check for conflicts with system defaults and with S
 
 ## First-run setup
 
-On first launch, a five-step assistant prepares the app for recording. Every choice can be changed later in Settings (⌘,).
+On first launch, a six-step assistant prepares the app for recording. Every choice can be changed later in Settings (⌘,).
 
 1. **Welcome.** Explains in three lines what the app does and what it records: confirmed commands and their output. States clearly that keystrokes are never recorded.
 2. **Root folder.** The user picks or creates the folder where CTFs live (suggestion: `~/CTFs`). It can live inside an Obsidian vault. The app creates the folder with permission `0700`.
@@ -142,9 +151,10 @@ On first launch, a five-step assistant prepares the app for recording. Every cho
     - Record output: yes (default) or commands only.
     - Show the default [challenge storage budget](#challenge-storage-budget). Creating a challenge requires no storage decision.
     - Start new terminals recording: yes (default) or paused.
-5. **Summary.** Shows the choices and a button to create the first CTF.
+5. **Appearance.** Preview the app theme and optionally choose a separate terminal theme. Save both only when setup finishes.
+6. **Summary.** Shows the choices and a button to create the first CTF.
 
-In v0.2, a sixth step is added: "Do you want to encrypt session logs?", with a choice between syncing the key through iCloud Keychain or exporting it (see "Security and privacy").
+In v0.2, a seventh step is added: "Do you want to encrypt session logs?", with a choice between syncing the key through iCloud Keychain or exporting it (see "Security and privacy").
 
 Preferences are stored in `UserDefaults`. No configuration goes inside the root folder, so it remains user content only.
 
@@ -482,14 +492,14 @@ The 14 epics are listed in suggested order. A checked task has implementation or
 
 ### E3 — First-run setup
 
-- [ ] Detect first launch
-- [ ] Assistant with the five steps from "First-run setup"
+- [x] Detect first launch
+- [x] Assistant with the six steps from "First-run setup"
 - [x] Root folder selection with `NSOpenPanel` (including creating a new folder)
 - [x] Detect the login shell with `UserShell.path()` and persist the root path in `UserDefaults`
-- [ ] Warn when structured zsh recording is unavailable
-- [ ] Save and apply recording preferences for output and initial pause state
+- [x] Warn when structured zsh recording is unavailable
+- [x] Save and apply recording preferences for output and initial pause state
 - [x] Apply the default challenge allowance automatically and persist per-challenge increases
-- [ ] Settings window (⌘,) with the same options
+- [x] Settings window (⌘,) with the same options
 
 **Done when:** deleting the preferences and reopening the app leads back to the assistant, and the choices made there appear in Settings.
 
@@ -501,8 +511,9 @@ The 14 epics are listed in suggested order. A checked task has implementation or
 - [x] Tabs: create (⌘T), close (⌘W), switch (⌘1 to ⌘9), rename by double-clicking
 - [x] Ask before closing a tab with a running process
 - [x] Keep processes alive when switching tabs
+- [x] Restore the layout and recent recorded history of open tabs on challenge re-entry
 - [x] Use a monospaced font and follow the system appearance
-- [ ] Let the user choose the terminal font and theme
+- [x] Let the user choose the terminal font and theme
 - [x] Split window: terminal on the left, notes on the right, resizable
 
 **Done when:** you can work on a challenge with three tabs, including `vim` and `ssh`, with no noticeable difference from macOS Terminal.
@@ -608,10 +619,10 @@ The command actions require a completed command. Pause and selection work indepe
 ### E11 — Menu bar and shortcuts
 
 - [x] Add SwiftUI commands and shortcuts for creating CTFs and challenges, opening the root folder, managing terminal tabs and returning to the library
-- [ ] Complete the menus in [Interface](#interface), including notes visibility and navigation, terminal search and clear, and recording actions
-- [ ] Check for conflicts with system and SwiftTerm shortcuts
+- [x] Add notes visibility and navigation, terminal search and clear, and recording actions to the menus
+- [x] Check for conflicts with system and SwiftTerm shortcuts
 - [x] Disable tab commands outside a workspace and flag recording without a selected challenge
-- [ ] Verify availability and target selection for all commands across multiple windows
+- [x] Verify availability and target selection for all commands across multiple windows
 - [x] Mark challenge as solved and record the flag (⇧⌘F)
 
 **Done when:** you can solve an entire challenge using only the keyboard.

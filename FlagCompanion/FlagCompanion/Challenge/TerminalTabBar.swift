@@ -4,66 +4,71 @@ import SwiftUI
 struct TerminalTabBar: View {
     let workspace: ChallengeWorkspace
 
+    @Environment(\.appTheme) private var theme
+
     var body: some View {
-        HStack(spacing: 4) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(workspace.tabs) { tab in
-                        TerminalTabButton(tab: tab, workspace: workspace)
-                    }
-                }
+        WorkspaceTabs(
+            ids: workspace.tabs.map(\.id), selection: workspace.selectedTabID,
+            title: { id in workspace.tabs.first { $0.id == id }?.name ?? "Terminal" },
+            select: { workspace.selectedTabID = $0 }, reorder: workspace.reorderTabs
+        ) { id in
+            if let tab = workspace.tabs.first(where: { $0.id == id }) {
+                TerminalTabButton(tab: tab, workspace: workspace)
             }
+        } add: {
             Button("New Tab", systemImage: "plus") { workspace.openTab() }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
                 .help("New Tab (⌘T)")
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        .background(.bar)
+        .background(theme.surface)
     }
 }
 
 private struct TerminalTabButton: View {
     let tab: TerminalTab
     let workspace: ChallengeWorkspace
+    @Environment(\.appTheme) private var theme
     @State private var isRenaming = false
     @State private var draftName = ""
 
     private var isSelected: Bool { workspace.selectedTabID == tab.id }
 
     var body: some View {
-        HStack(spacing: 6) {
-            if !tab.recordingOverflow {
-                Circle().fill(tab.isPaused ? Color.gray : tab.writeFailed ? .orange : .red).frame(width: 7, height: 7)
-                    .accessibilityLabel(tab.isPaused ? "Recording paused" : "Recording")
+        WorkspaceTab(name: tab.name, selected: isSelected, close: { workspace.requestClose(tab) }) {
+            HStack(spacing: 6) {
+                if tab.recordingOverflow {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                        .accessibilityLabel("Recording stopped")
+                        .help("Recording stopped. Open a new tab to record again.")
+                } else {
+                    Circle()
+                        .fill(
+                            tab.isPaused
+                                ? Color.gray
+                                : tab.writeFailed ? .orange : Color(rgb: theme.palette.ansi[9])
+                        )
+                        .frame(width: 7, height: 7)
+                        .accessibilityLabel(tab.status)
+                    if tab.isUntracked {
+                        Image(systemName: "eye.slash")
+                            .accessibilityLabel("Not tracked")
+                            .help("Full-screen output is excluded from the session log.")
+                    }
+                }
+                TabTitle(tab: tab, isRenaming: $isRenaming, draftName: $draftName)
             }
-            if tab.recordingOverflow {
-                Label("Recording stopped", systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .help("Output arrived faster than it could be saved. Open a new tab to record again.")
-            } else if tab.isUntracked {
-                Label("Not tracked", systemImage: "eye.slash")
-                    .font(.caption)
-                    .help("Full-screen output is excluded from the session log.")
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) {
+                draftName = tab.name
+                isRenaming = true
             }
-            TabTitle(tab: tab, isRenaming: $isRenaming, draftName: $draftName)
-            Button("Close Tab", systemImage: "xmark") { workspace.requestClose(tab) }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .imageScale(.small)
+            .onTapGesture { workspace.selectedTabID = tab.id }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { workspace.selectedTabID = tab.id }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 4)
-        .background(isSelected ? AnyShapeStyle(.selection.opacity(0.35)) : AnyShapeStyle(.clear))
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2) {
-            draftName = tab.name
-            isRenaming = true
-        }
-        .onTapGesture { workspace.selectedTabID = tab.id }
     }
 }
 
@@ -76,7 +81,7 @@ private struct TabTitle: View {
         if isRenaming {
             TextField("Tab name", text: $draftName)
                 .textFieldStyle(.plain)
-                .frame(width: 110)
+                .frame(minWidth: 20)
                 .onSubmit(commitRename)
                 .onExitCommand { isRenaming = false }
         } else {

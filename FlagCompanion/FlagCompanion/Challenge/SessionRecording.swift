@@ -17,7 +17,8 @@ nonisolated enum SessionRecording {
     /// `endReason` is asked once, after the last event.
     static func start(
         tabNumber: Int, output: TerminalOutput, logFile: URL, sessionStart: SessionStart,
-        budget: StorageBudget, onFailure: @escaping @MainActor @Sendable () -> Void,
+        budget: StorageBudget, policy: RecordingPreferences = RecordingPreferences(),
+        onFailure: @escaping @MainActor @Sendable () -> Void,
         onOverflow: @escaping @MainActor @Sendable () -> Void,
         onScreenChange: @escaping @MainActor @Sendable (Bool) -> Void,
         onCompleted: @escaping @MainActor @Sendable (RecordedCommand) -> Void = { _ in },
@@ -54,10 +55,11 @@ nonisolated enum SessionRecording {
                 }
             }
             await append(.sessionStart(sessionStart))
-            var stream = RecordingStream()
+            var stream = RecordingStream(recordOutput: policy.recordOutput)
             func write(_ items: [TimedLogEvent]) async {
                 for item in items { await append(item.event, at: item.time) }
             }
+            if policy.startPaused { await write(stream.receive(.action(.pause(true), .now))) }
             await output.consume { input in
                 await write(stream.receive(input))
                 if let active = stream.screenChange { await onScreenChange(active) }

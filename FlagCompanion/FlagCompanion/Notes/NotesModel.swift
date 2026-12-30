@@ -30,32 +30,74 @@ final class NotesModel {
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
     private let logger = Logger(subsystem: "FlagCompanion", category: "Notes")
 
-    init(challengeFolder: URL, library: LibraryModel, budget: StorageBudget? = nil, saveDelay: Duration = .seconds(1)) {
+    init(
+        challengeFolder: URL, library: LibraryModel, budget: StorageBudget? = nil,
+        saveDelay: Duration = .seconds(1)
+    ) {
         self.challengeFolder = challengeFolder
         self.library = library
         self.budget = budget
         self.saveDelay = saveDelay
     }
 
-    var tabs: [String] {
-        guard let challenge else { return ChallengeNotes.fixedNoteTabs }
-        return ChallengeNotes.noteTabs(of: challenge.metadata)
+    var screenshots: ScreenshotStore { ScreenshotStore(folder: challengeFolder, budget: budget) }
+    var showingScreenshots: Bool { selectedTab == ChallengeNotes.screenshotsTab }
+
+    private var tabOrder: [String] = []
+
+    func reorderTabs(_ visible: [String]) {
+        guard visible.count == openTabs.count, Set(visible) == Set(openTabs) else { return }
+        var order = visible.makeIterator()
+        tabOrder = tabs.map { closedTabs.contains($0) ? $0 : order.next() ?? $0 }
     }
 
-    var hasUnsavedChanges: Bool { text != savedText }
+    var tabs: [String] {
+        let custom = challenge.map { ChallengeNotes.customTabs(of: $0.metadata) } ?? []
+        let available = ChallengeNotes.fixedNoteTabs + [ChallengeNotes.screenshotsTab] + custom
+        return tabOrder.filter(available.contains) + available.filter { !tabOrder.contains($0) }
+    }
 
-    func isCustomTab(_ tab: String) -> Bool { !ChallengeNotes.fixedNoteTabs.contains(tab) }
+    // Closing a tab only hides it for this workspace. Trashing is a separate action.
+    private var closedTabs: Set<String> = []
+    var openTabs: [String] { tabs.filter { !closedTabs.contains($0) } }
+    var reopenableTabs: [String] { tabs.filter { closedTabs.contains($0) } }
+
+    func closeTab(_ tab: String) {
+        let visible = openTabs
+        guard let index = visible.firstIndex(of: tab) else { return }
+        if tab == selectedTab {
+            if visible.count > 1 {
+                select(visible[index + 1 < visible.count ? index + 1 : index - 1])
+            } else {
+                saveNow()
+            }
+            guard !hasUnsavedChanges else { return }
+        }
+        closedTabs.insert(tab)
+    }
+
+    var hasUnsavedChanges: Bool { !showingScreenshots && text != savedText }
+
+    func isCustomTab(_ tab: String) -> Bool {
+        tab != ChallengeNotes.screenshotsTab && !ChallengeNotes.fixedNoteTabs.contains(tab)
+    }
 
     func select(_ tab: String) {
-        guard tab != selectedTab else { return }
+        guard tabs.contains(tab), tab != selectedTab || closedTabs.contains(tab) else { return }
         saveNow()
         guard !hasUnsavedChanges else { return }
+        closedTabs.remove(tab)
         selectedTab = tab
         load()
     }
 
     /// Reads the open tab's file, replacing the text in the editor.
     func load() {
+        if showingScreenshots {
+            savedText = ""
+            text = ""
+            return
+        }
         guard let challenge else { return }
         do {
             let fileText = try ChallengeNotes.read(tab: selectedTab, of: challenge)
@@ -70,7 +112,9 @@ final class NotesModel {
     /// not saved yet wins, so returning to the app never discards typing.
     func reloadFromDisk() {
         guard !hasUnsavedChanges else { return }
-        if !tabs.contains(selectedTab) { selectedTab = ChallengeNotes.fixedNoteTabs[0] }
+        closedTabs.formIntersection(tabs)
+        guard !openTabs.isEmpty else { return }
+        if !openTabs.contains(selectedTab), let first = openTabs.first { selectedTab = first }
         load()
     }
 
@@ -79,16 +123,42 @@ final class NotesModel {
         pendingSave = nil
         guard hasUnsavedChanges, let challenge else { return }
         do {
-            let save = { try ChallengeNotes.write(self.text, tab: self.selectedTab, of: challenge) }
-            if let budget {
-                let file = challengeFolder.appending(path: "notes/\(selectedTab).md")
-                try budget.replaceNote(at: file, bytes: text.utf8.count, save: save)
-            } else {
-                try save()
-            }
+            try writeNote(text, tab: selectedTab, challenge: challenge)
             savedText = text
         } catch {
             report(error)
+        }
+    }
+
+    /// A file promise can finish after the user has switched to another tab.
+    func insertScreenshotLinks(_ links: String, at target: NoteDropTarget) {
+        guard let challenge, tabs.contains(target.tab), target.tab != ChallengeNotes.screenshotsTab
+        else { return }
+        do {
+            let current =
+                selectedTab == target.tab
+                ? text : try ChallengeNotes.read(tab: target.tab, of: challenge)
+            let updated = (current as NSString).replacingCharacters(
+                in: NSRange(location: target.insertionIndex(in: current), length: 0), with: links)
+            if selectedTab == target.tab {
+                text = updated
+                saveNow()
+            } else {
+                try writeNote(updated, tab: target.tab, challenge: challenge)
+            }
+        } catch {
+            report(error)
+        }
+    }
+
+    private func writeNote(_ updated: String, tab: String, challenge: LibraryChallenge) throws {
+        let save = { try ChallengeNotes.write(updated, tab: tab, of: challenge) }
+        if let budget {
+            try budget.replaceNote(
+                at: ChallengeNotes.noteFile(tab: tab, of: challenge),
+                bytes: updated.utf8.count, save: save)
+        } else {
+            try save()
         }
     }
 
@@ -99,16 +169,11 @@ final class NotesModel {
         guard let challenge else { return false }
         do {
             let tab = "findings"
-            let before = selectedTab == tab && hasUnsavedChanges
+            let before =
+                selectedTab == tab && hasUnsavedChanges
                 ? text : try ChallengeNotes.read(tab: tab, of: challenge)
             let updated = before + (before.isEmpty ? "" : "\n\n") + command.markdown
-            let save = { try ChallengeNotes.write(updated, tab: tab, of: challenge) }
-            if let budget {
-                try budget.replaceNote(at: ChallengeNotes.noteFile(tab: tab, of: challenge),
-                    bytes: updated.utf8.count, save: save)
-            } else {
-                try save()
-            }
+            try writeNote(updated, tab: tab, challenge: challenge)
             if selectedTab == tab {
                 pendingSave?.cancel()
                 savedText = updated
@@ -159,13 +224,16 @@ extension NotesModel {
 
     func renameTab(_ tab: String, to name: String) {
         changeTabs { challenge in
-            try ChallengeNotes.renameCustomTab(tab, to: name, in: &challenge)
+            let renamed = try ChallengeNotes.renameCustomTab(tab, to: name, in: &challenge)
+            tabOrder = tabOrder.map { $0 == tab ? renamed : $0 }
+            return renamed
         }
     }
 
     func removeTab(_ tab: String) {
         changeTabs { challenge in
             try ChallengeNotes.removeCustomTab(tab, from: &challenge)
+            tabOrder.removeAll { $0 == tab }
             return ChallengeNotes.fixedNoteTabs[0]
         }
     }
@@ -179,6 +247,8 @@ extension NotesModel {
             let tabToOpen = try change(&changed)
             library.reload()
             budget?.refresh()
+            closedTabs.formIntersection(tabs)
+            closedTabs.remove(tabToOpen)
             selectedTab = tabToOpen
             load()
         } catch {

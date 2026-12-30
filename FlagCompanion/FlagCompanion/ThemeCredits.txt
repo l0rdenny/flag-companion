@@ -1,0 +1,7 @@
+Flag Companion uses a custom palette and color values from the following
+Ghostty terminal presets (https://github.com/ghostty-org/ghostty).
+
+TokyoNight Night · Gruvbox Dark · Nord · Catppuccin Mocha · Dracula
+Rose Pine · iTerm2 Solarized Dark · Atom One Dark · Everforest Dark Med
+
+Interface backgrounds and accent colors adapted for Flag Companion.

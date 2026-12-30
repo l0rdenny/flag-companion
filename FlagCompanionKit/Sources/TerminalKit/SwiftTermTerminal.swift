@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import SwiftTerm
 
 /// `TerminalEmulating` backed by SwiftTerm's `LocalProcessTerminalView`, which
@@ -17,7 +18,21 @@ public final class SwiftTermTerminal: TerminalEmulating {
     public var view: NSView { terminalView }
     public let output = TerminalOutput()
 
+    @Observable @MainActor public final class ScrollState {
+        public fileprivate(set) var fraction: CGFloat = 1
+        public fileprivate(set) var progress: CGFloat = 0
+    }
+
+    public var scrollState: ScrollState { terminalView.scrollState }
+
+    public func scroll(to progress: CGFloat) {
+        terminalView.scroll(toPosition: Double(progress))
+    }
+
     public init(fontSize: CGFloat = 13) {
+        // SwiftTerm reserves columns for its native scroller unless it is
+        // hidden. Hide it before the first PTY sizing and leave it hidden.
+        terminalView.subviews.compactMap { $0 as? NSScroller }.first?.isHidden = true
         terminalView.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
         // Text colors follow the system appearance, so the terminal matches light and dark mode.
         terminalView.nativeBackgroundColor = .textBackgroundColor
@@ -32,6 +47,29 @@ public final class SwiftTermTerminal: TerminalEmulating {
             output.finish()
             self?.onExit?()
         }
+    }
+
+    public func applyFont(_ font: NSFont) {
+        guard terminalView.font != font else { return }
+        terminalView.font = font
+    }
+
+    /// Repaint the existing terminal without touching its PTY or scrollback.
+    public func applyColors(
+        background: NSColor, foreground: NSColor, cursor: NSColor,
+        selection: NSColor, ansi: [UInt32]
+    ) {
+        terminalView.nativeBackgroundColor = background
+        terminalView.nativeForegroundColor = foreground
+        terminalView.caretColor = cursor
+        terminalView.selectedTextBackgroundColor = selection
+        terminalView.installColors(
+            ansi.map { rgb in
+                SwiftTerm.Color(
+                    red8: UInt16(rgb >> 16 & 255), green8: UInt16(rgb >> 8 & 255),
+                    blue8: UInt16(rgb & 255))
+            })
+        terminalView.needsDisplay = true
     }
 
     public var hasRunningCommand: Bool {
@@ -79,6 +117,16 @@ public final class SwiftTermTerminal: TerminalEmulating {
 /// to `onOutput`, right after drawing it. SwiftTerm calls `dataReceived` on
 /// the main thread, so `onOutput` must stay quick.
 private final class OutputTappingTerminalView: LocalProcessTerminalView {
+    let scrollState = SwiftTermTerminal.ScrollState()
+
+    override func viewWillDraw() {
+        super.viewWillDraw()
+        let fraction = canScroll ? scrollThumbsize : 1
+        let progress = CGFloat(scrollPosition)
+        if scrollState.fraction != fraction { scrollState.fraction = fraction }
+        if scrollState.progress != progress { scrollState.progress = progress }
+    }
+
     lazy var gutter: TerminalGutter = {
         let overlay = TerminalGutter(frame: bounds)
         overlay.autoresizingMask = [.width, .height]
@@ -118,4 +166,53 @@ private final class ProcessEvents: @preconcurrency LocalProcessTerminalViewDeleg
     func sizeChanged(source: LocalProcessTerminalView, newCols: Int, newRows: Int) {}
     func setTerminalTitle(source: LocalProcessTerminalView, title: String) {}
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
+}
+
+extension SwiftTermTerminal: TerminalScreen {
+    public func find(_ text: String, backwards: Bool) -> Bool {
+        guard !text.isEmpty else { return false }
+        return backwards ? terminalView.findPrevious(text) : terminalView.findNext(text)
+    }
+
+    public func endSearch() {
+        terminalView.clearSearch()
+    }
+
+    public func clearScreen() {
+        let terminal = terminalView.getTerminal()
+        guard !terminal.isCurrentBufferAlternate else { return }
+        endSearch()
+        Self.movePromptToTop(terminal)
+        terminalView.clearScrollback()
+        terminalView.gutter.needsDisplay = true
+    }
+
+    // Leave the current input line intact, without injecting escapes into the PTY stream.
+    static func movePromptToTop(_ terminal: Terminal) {
+        guard !terminal.isCurrentBufferAlternate else { return }
+        for _ in 0..<terminal.buffer.y { terminal.scroll() }
+        terminal.buffer.y = 0
+    }
+}
+
+extension SwiftTermTerminal: TerminalHistoryDisplaying {
+    public var reportedDirectory: URL? {
+        guard let value = terminalView.getTerminal().hostCurrentDirectory,
+              let url = URL(string: value), url.isFileURL else { return nil }
+        return URL(filePath: url.path, directoryHint: .isDirectory)
+    }
+
+    public func displayHistory(_ text: String) {
+        // No send(), process input or dataReceived: history belongs only to the display.
+        terminalView.feed(text: Self.historyText(text))
+    }
+
+    static func historyText(_ text: String) -> String {
+        // Logs can be edited outside the app. Never interpret embedded terminal controls.
+        let safe = text.unicodeScalars.filter {
+            $0 == "\n" || $0 == "\t" || !CharacterSet.controlCharacters.contains($0)
+        }
+        let body = String(safe).replacingOccurrences(of: "\n", with: "\r\n")
+        return body + (body.hasSuffix("\n") ? "" : "\r\n") + "── Restored history · New shell ──\r\n"
+    }
 }

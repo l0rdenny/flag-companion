@@ -1,7 +1,5 @@
 import Foundation
 
-/// Where the library lives on disk. Until first-run setup exists (E3), the
-/// default is `~/CTFs`, and "Choose Root Folder…" in the File menu changes it.
 nonisolated enum RootFolderPreference {
     private static let defaultsKey = "rootFolderPath"
 
@@ -17,5 +15,32 @@ nonisolated enum RootFolderPreference {
 
     static func save(_ folder: URL, to defaults: UserDefaults = .standard) {
         defaults.set(folder.path, forKey: defaultsKey)
+    }
+
+    static func needsSetup(in defaults: UserDefaults) -> Bool {
+        if defaults.bool(forKey: "setup.libraryCompleted") { return false }
+        if let path = defaults.string(forKey: defaultsKey), !path.isEmpty { return false }
+        return (defaults.stringArray(forKey: "library.recentChallenges") ?? []).isEmpty
+            && (defaults.dictionary(forKey: "library.lastOpened") ?? [:]).isEmpty
+    }
+
+    static func completeSetup(_ folder: URL, in defaults: UserDefaults) {
+        save(folder, to: defaults)
+        defaults.set(true, forKey: "setup.libraryCompleted")
+    }
+}
+
+nonisolated struct RecordingPreferences {
+    var recordOutput: Bool
+    var startPaused: Bool
+
+    init(_ defaults: UserDefaults = .standard) {
+        recordOutput = defaults.object(forKey: "recording.output") as? Bool ?? true
+        startPaused = defaults.bool(forKey: "recording.startPaused")
+    }
+
+    func save(to defaults: UserDefaults) {
+        defaults.set(recordOutput, forKey: "recording.output")
+        defaults.set(startPaused, forKey: "recording.startPaused")
     }
 }

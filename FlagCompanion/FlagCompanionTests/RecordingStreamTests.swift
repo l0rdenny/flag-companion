@@ -47,3 +47,14 @@ import Testing
     #expect(events == [.rawChunk(id: nil, output: "first"), .recordingPaused, .recordingResumed,
         .rawChunk(id: nil, output: "last")])
 }
+
+@Test func commandsOnlyDiscardsIdleAndCommandOutput() {
+    var stream = RecordingStream(recordOutput: false)
+    let text = "idle\u{1B}]133;C;cmdline_url=run\u{07}secret\u{1B}]133;D;0\u{07}tail"
+    let items = stream.receive(.bytes(Array(text.utf8), .now)) + stream.finish(interrupted: false)
+    #expect(items.map(\.event.type) == ["command_start", "command_end"])
+    guard case .commandEnd(_, 0, "", _, _, _) = items.last?.event else {
+        Issue.record("Expected command status with no output")
+        return
+    }
+}

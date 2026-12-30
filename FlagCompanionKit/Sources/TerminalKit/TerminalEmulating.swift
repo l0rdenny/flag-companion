@@ -37,3 +37,18 @@ public protocol TerminalEmulating: AnyObject {
     /// Makes the terminal receive keyboard input.
     func focus()
 }
+
+/// Local display operations. These never send input to the running process.
+@MainActor
+public protocol TerminalScreen: AnyObject {
+    func find(_ text: String, backwards: Bool) -> Bool
+    func endSearch()
+    func clearScreen()
+}
+
+/// Displays prior, recorded text before starting a fresh shell.
+@MainActor
+public protocol TerminalHistoryDisplaying: AnyObject {
+    var reportedDirectory: URL? { get }
+    func displayHistory(_ text: String)
+}
