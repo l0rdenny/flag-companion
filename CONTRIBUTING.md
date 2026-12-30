@@ -125,3 +125,28 @@ If you find a security issue, please open a private security advisory on GitHub 
 ## Architecture decisions
 
 Significant decisions are recorded as ADRs in `docs/adr/`. Accepted ADRs are not edited. To change a decision, write a new ADR that supersedes the old one.
+
+### Reuse a local test run in a pull request
+
+Only run this on trusted code. The temporary clone excludes working-tree changes
+but runs with your Mac account's permissions. It is not a sandbox.
+
+1. Commit your changes on a feature branch, integrate the latest main and push
+   the branch to l0rdenny/flag-companion.
+2. Check that `gh api user --jq .login` returns `l0rdenny`. The CLI needs
+   permission to write commit statuses. Run `make test-local` on macOS 27
+   with Xcode 27.
+3. Open the PR after the command succeeds. If CI already started, use
+   **Re-run all jobs** after the run finishes or is cancelled. Retrying only
+   failed jobs can reuse the previous lookup.
+
+CI accepts the latest flag-companion/local status only from the repository
+owner on the exact PR head, for the main SHA in the PR event. This is an
+owner attestation, not independent verification. A new commit needs a new
+result. If main advances, update the branch and test again. Require branches
+to be up to date in GitHub settings to enforce this at merge time.
+
+Forks, missing or invalid results and pushes to main use the hosted macOS
+runner. Keep `test` as the required check. It accepts either local validation
+or a successful hosted run. A local status alone does not replace a required
+GitHub Actions check.

@@ -14,3 +14,7 @@ test-app:
 		-destination 'platform=macOS' \
 		-quiet \
 		$(XCODEBUILD_FLAGS)
+
+.PHONY: test-local
+test-local:
+	bash scripts/test-local.sh
