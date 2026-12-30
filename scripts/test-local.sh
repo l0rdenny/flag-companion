@@ -35,7 +35,26 @@ status() {
     -f context=flag-companion/local -f state="$1" -f description="main=$base"
 }
 status pending
-if make -C "$tmp/src" test XCODEBUILD_FLAGS="CODE_SIGNING_ALLOWED=NO -skipPackagePluginValidation"; then
+# Redirecting stdin alone still allows interactive shells to open /dev/tty.
+# Start a separate session and forward cancellation to the build group.
+if python3 - "$tmp/src" <<'PYTHON'
+import os
+import signal
+import subprocess
+import sys
+
+build = subprocess.Popen(
+    ["make", "test", "XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO -skipPackagePluginValidation"],
+    cwd=sys.argv[1], stdin=subprocess.DEVNULL, start_new_session=True,
+)
+try:
+    sys.exit(build.wait(timeout=1800))
+except (KeyboardInterrupt, subprocess.TimeoutExpired):
+    os.killpg(build.pid, signal.SIGKILL)
+    build.wait()
+    sys.exit("Local build interrupted or exceeded 30 minutes.")
+PYTHON
+then
   check_refs
   status success
   echo "Published local success for $sha (main $base)."

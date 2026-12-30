@@ -28,7 +28,9 @@ private func runZsh(
 ) throws -> String {
     let process = Process()
     process.executableURL = URL(filePath: "/bin/zsh")
-    process.arguments = (interactive ? ["-i"] : []) + ["-c", command]
+    // Keep interactive startup hooks without taking control of the test terminal.
+    process.standardInput = FileHandle.nullDevice
+    process.arguments = (interactive ? ["-i", "+m"] : []) + ["-c", command]
     process.environment = [
         "HOME": home.path,
         "ZDOTDIR": integration.path,
@@ -39,8 +41,19 @@ private func runZsh(
     process.standardOutput = output
     process.standardError = FileHandle.nullDevice
     try process.run()
+    // A stopped shell cannot handle SIGTERM and keeps the output pipe open.
+    let watchdog = DispatchWorkItem {
+        if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+    }
+    DispatchQueue.global().asyncAfter(deadline: .now() + 10, execute: watchdog)
+    defer { watchdog.cancel() }
     let data = output.fileHandleForReading.readDataToEndOfFile()
     process.waitUntilExit()
+    guard process.terminationReason == .exit, process.terminationStatus == 0 else {
+        throw NSError(domain: "ShellIntegrationTests", code: Int(process.terminationStatus),
+                      userInfo: [NSLocalizedDescriptionKey:
+                        "zsh failed or exceeded 10 seconds running: " + command])
+    }
     return String(decoding: data, as: UTF8.self)
 }
 
