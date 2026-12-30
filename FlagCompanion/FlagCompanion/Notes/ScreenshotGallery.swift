@@ -66,7 +66,7 @@ struct ScreenshotGallery: View {
         }
         .overlay {
             if targeted {
-                RoundedRectangle(cornerRadius: 8).strokeBorder(theme.accent, lineWidth: 2)
+                RoundedRectangle(cornerRadius: 2).strokeBorder(theme.accent, lineWidth: 2)
                     .allowsHitTesting(false)
             }
         }
@@ -114,8 +114,8 @@ struct ScreenshotGallery: View {
                     .help("Copy Markdown link")
             }.padding(8)
         }
-        .background(theme.surface, in: RoundedRectangle(cornerRadius: 8))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .background(theme.surface, in: RoundedRectangle(cornerRadius: 2))
+        .clipShape(RoundedRectangle(cornerRadius: 2))
         .help(url.lastPathComponent)
         .contextMenu {
             Button("Quick Look") { preview = url }

@@ -23,7 +23,9 @@ struct ChallengeWindow: View {
     var body: some View {
         Group {
             if let budget {
-                OpenChallenge(challengeFolder: challengeFolder, library: library, budget: budget, restored: restored)
+                OpenChallenge(
+                    challengeFolder: challengeFolder, library: library, budget: budget,
+                    restored: restored)
             } else {
                 ProgressView("Checking challenge storage…")
             }
@@ -53,7 +55,10 @@ private struct OpenChallenge: View {
     @State private var notes: NotesModel
     @Environment(\.scenePhase) private var phase
 
-    init(challengeFolder: URL, library: LibraryModel, budget: StorageBudget, restored: RestoredTerminals?) {
+    init(
+        challengeFolder: URL, library: LibraryModel, budget: StorageBudget,
+        restored: RestoredTerminals?
+    ) {
         self.restored = restored
         self.library = library
         let model = NotesModel(challengeFolder: challengeFolder, library: library, budget: budget)
@@ -67,9 +72,17 @@ private struct OpenChallenge: View {
         HSplitView {
             TerminalArea(workspace: workspace)
                 .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
+                .overlay {
+                    Rectangle().strokeBorder(Color(rgb: theme.palette.edge))
+                        .allowsHitTesting(false)
+                }
             if notesVisible {
                 NotesPanel(notes: notes)
                     .frame(minWidth: 240, idealWidth: 340, maxWidth: 700, maxHeight: .infinity)
+                    .overlay {
+                        Rectangle().strokeBorder(Color(rgb: theme.palette.edge))
+                            .allowsHitTesting(false)
+                    }
             }
         }
         .navigationTitle(title)
@@ -84,7 +97,7 @@ private struct OpenChallenge: View {
                         Image(systemName: "chevron.backward").font(.body.weight(.semibold))
                             .frame(width: 30, height: 30)
                             .background(
-                                theme.base.opacity(0.65), in: RoundedRectangle(cornerRadius: 8)
+                                theme.base.opacity(0.65), in: RoundedRectangle(cornerRadius: 2)
                             )
                             .contentShape(Rectangle())
                     }
@@ -95,7 +108,7 @@ private struct OpenChallenge: View {
                         Image(systemName: "flag").foregroundStyle(theme.accent)
                         Text(ctfName).foregroundStyle(Color(rgb: theme.palette.secondary))
                         Text("/").foregroundStyle(Color(rgb: theme.palette.secondary))
-                        Text(title).font(.title3.weight(.semibold)).layoutPriority(1)
+                        Text(title).font(.system(.headline, design: .monospaced)).layoutPriority(1)
                     }
                     .lineLimit(1)
                     .help("\(ctfName) / \(title) · \(challenge?.metadata.category ?? "")")
@@ -117,7 +130,7 @@ private struct OpenChallenge: View {
                             .padding(.horizontal, 11).padding(.vertical, 6)
                             .background(
                                 notesVisible ? Color.primary.opacity(0.09) : .clear,
-                                in: RoundedRectangle(cornerRadius: 7)
+                                in: RoundedRectangle(cornerRadius: 2)
                             )
                             .contentShape(Rectangle())
                     }

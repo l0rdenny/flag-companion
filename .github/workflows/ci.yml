@@ -7,15 +7,55 @@ on:
 
 permissions:
   contents: read
+  statuses: read
 
 jobs:
-  test:
+  validation:
+    runs-on: ubuntu-latest
+    outputs:
+      reuse: ${{ steps.lookup.outputs.reuse }}
+    steps:
+      - name: Look for owner validation of this exact PR and base
+        id: lookup
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          reuse=false
+          if current=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/statuses?per_page=100" |
+            jq -er --arg owner "$GITHUB_REPOSITORY_OWNER" --arg base "main=$BASE_SHA" '
+              first(.[] | select(.context == "flag-companion/local")) |
+              .creator.login == $owner and .state == "success" and .description == $base'); then
+            reuse="$current"
+          fi
+          echo "reuse=$reuse" >> "$GITHUB_OUTPUT"
+
+  hosted:
+    needs: validation
+    if: needs.validation.outputs.reuse != 'true'
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v5
-
+      - uses: actions/checkout@v5
       - name: Run tests
         run: make test XCODEBUILD_FLAGS="CODE_SIGNING_ALLOWED=NO -skipPackagePluginValidation"
 
+  test:
+    needs: [validation, hosted]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require local validation or a passing macOS job
+        env:
+          VALIDATION: ${{ needs.validation.result }}
+          REUSE: ${{ needs.validation.outputs.reuse }}
+          HOSTED: ${{ needs.hosted.result }}
+        run: |
+          [[ "$VALIDATION" == success ]]
+          if [[ "$REUSE" == true ]]; then
+            echo "Accepted repository owner's local validation."
+          else
+            [[ "$HOSTED" == success ]]
+          fi

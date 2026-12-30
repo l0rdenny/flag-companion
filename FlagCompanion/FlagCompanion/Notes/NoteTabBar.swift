@@ -50,7 +50,7 @@ struct NoteTabBar: View {
             }
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .padding(.vertical, 3)
         .background(theme.surface)
         .alert(prompt?.title ?? "", isPresented: promptBinding, presenting: prompt) { shown in
             TextField("Name", text: $typedName)
@@ -124,9 +124,12 @@ private struct NoteTabButton: View {
             Button {
                 notes.select(tab)
             } label: {
-                Text(tabTitle(tab))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
+                HStack(spacing: 4) {
+                    WorkspaceTabNumber(selected: notes.selectedTab == tab)
+                    Text(tabTitle(tab))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }

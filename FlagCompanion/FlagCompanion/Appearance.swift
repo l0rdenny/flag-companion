@@ -22,6 +22,8 @@ extension Color {
 // Terminal palettes follow the Ghostty presets listed in ThemeCredits.txt.
 enum AppTheme: String, CaseIterable {
     case companion = "Flag Companion"
+    case unix = "Unix"
+    case oficina = "Oficina"
     case tokyoNight = "Tokyo Night"
     case gruvbox = "Gruvbox Dark"
     case nord = "Nord"
@@ -35,12 +37,30 @@ enum AppTheme: String, CaseIterable {
         switch self {
         case .companion:
             Palette(
-                base: 0x171C1A, surface: 0x202824, edge: 0x33453D, text: 0xD6DDD9,
-                secondary: 0xA4B6AD, accent: 0x78C59A, terminal: 0x111416, cursor: 0x78C59A,
-                selection: 0x33453D,
+                base: 0x141914, surface: 0x20271E, edge: 0x465442, text: 0xE2E8DE,
+                secondary: 0xACB9A6, accent: 0x98D78D, terminal: 0x0F130F, cursor: 0x98D78D,
+                selection: 0x465442,
                 ansi: [
-                    0x191E21, 0xDE776F, 0x78C59A, 0xDFB577, 0x82A6C1, 0xB7A3C5, 0x76B9B4, 0xC4CDCA,
+                    0x191E21, 0xDE776F, 0x98D78D, 0xDFB577, 0x82A6C1, 0xB7A3C5, 0x76B9B4, 0xC4CDCA,
                     0x697779, 0xF38D85, 0x94DFAF, 0xEFC78B, 0x9FBFD9, 0xCCBADA, 0x90D3CC, 0xE9EFEC,
+                ])
+        case .unix:
+            Palette(
+                base: 0x000000, surface: 0x090A0B, edge: 0xABAFB4, text: 0xF3F5F7,
+                secondary: 0xB7BDC3, accent: 0xE1E5E8, terminal: 0x000000, cursor: 0xBDE9FF,
+                selection: 0x374854,
+                ansi: [
+                    0x202124, 0xEF8888, 0x95E58B, 0xE4D795, 0x98BCE6, 0xCDB5DB, 0xA2D4DC, 0xDDE1E4,
+                    0x868B92, 0xFFA6A6, 0xB5FFA8, 0xFFF1AD, 0xBDE9FF, 0xE8CCFA, 0xC6F4FA, 0xFFFFFF,
+                ])
+        case .oficina:
+            Palette(
+                base: 0x171614, surface: 0x26231F, edge: 0x887D69, text: 0xF6F1E6,
+                secondary: 0xC5BBA9, accent: 0xFFBF00, terminal: 0x10100F, cursor: 0xFFBF00,
+                selection: 0x614717,
+                ansi: [
+                    0x282521, 0xFF7663, 0xADCF81, 0xFFBF00, 0x8CB8D9, 0xDB9BAE, 0x78C5BC, 0xE9DECB,
+                    0x918777, 0xFF9E82, 0xCDEB99, 0xFFDA65, 0xB9DBF4, 0xFFC5D6, 0xA9E5D8, 0xFFF9EE,
                 ])
         case .tokyoNight:
             Palette(
@@ -126,6 +146,7 @@ enum AppTheme: String, CaseIterable {
         }
     }
 
+    var solidTabs: Bool { self == .unix || self == .oficina }
     var accent: Color { Color(rgb: palette.accent) }
     var surface: Color { Color(rgb: palette.surface) }
     var base: Color { Color(rgb: palette.base) }
@@ -133,6 +154,7 @@ enum AppTheme: String, CaseIterable {
 
 extension EnvironmentValues {
     @Entry var appTheme: AppTheme = .companion
+    @Entry var workspaceTabNumber: Int = 1
     @Entry var terminalTheme: AppTheme = .companion
 }
 
@@ -166,7 +188,7 @@ struct PrimaryActionStyle: ButtonStyle {
             .foregroundStyle(Color(rgb: theme.palette.terminal))
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(theme.accent, in: RoundedRectangle(cornerRadius: 8))
+            .background(theme.accent, in: RoundedRectangle(cornerRadius: 2))
             .contentShape(Rectangle())
             .opacity(enabled ? (configuration.isPressed ? 0.78 : 1) : 0.46)
     }
@@ -179,8 +201,10 @@ struct TerminalFont: Equatable {
 
     private static func fixedPitch(_ family: String, size: CGFloat) -> NSFont? {
         guard !family.isEmpty,
-              let font = NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: size),
-              font.isFixedPitch else { return nil }
+            let font = NSFontManager.shared.font(
+                withFamily: family, traits: [], weight: 5, size: size),
+            font.isFixedPitch
+        else { return nil }
         return font
     }
 
@@ -220,8 +244,9 @@ struct AppearanceSettings: View {
                     size = 13
                 }
             }
-            ThemePicker(app: $app, terminal: $terminal, sync: $sync,
-                        previewFont: TerminalFont(family: family, size: size).resolved)
+            ThemePicker(
+                app: $app, terminal: $terminal, sync: $sync,
+                previewFont: TerminalFont(family: family, size: size).resolved)
         }
         .padding(22)
         .frame(width: 690)
@@ -234,8 +259,12 @@ struct ThemeSelection {
     var sync: Bool
 
     init(_ defaults: UserDefaults = .standard) {
-        app = defaults.string(forKey: "appearance.app").flatMap(AppTheme.init(rawValue:)) ?? .companion
-        terminal = defaults.string(forKey: "appearance.terminal").flatMap(AppTheme.init(rawValue:)) ?? .companion
+        app =
+            defaults.string(forKey: "appearance.app").flatMap(AppTheme.init(rawValue:))
+            ?? .companion
+        terminal =
+            defaults.string(forKey: "appearance.terminal").flatMap(AppTheme.init(rawValue:))
+            ?? .companion
         sync = defaults.object(forKey: "appearance.sync") as? Bool ?? true
     }
 
@@ -254,7 +283,7 @@ struct ThemePicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 5), spacing: 12) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 12) {
                 ForEach(AppTheme.allCases, id: \.self) { theme in
                     Button {
                         app = theme
@@ -270,15 +299,16 @@ struct ThemePicker: View {
                             .padding(10)
                             .background(
                                 Color(rgb: theme.palette.terminal),
-                                in: RoundedRectangle(cornerRadius: 7))
-                            Text(theme.rawValue).font(.caption)
+                                in: RoundedRectangle(cornerRadius: 2))
+                            Text(theme.rawValue).font(.caption).lineLimit(1).minimumScaleFactor(
+                                0.85)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 9)
-                        .background(theme.surface, in: RoundedRectangle(cornerRadius: 10))
+                        .background(theme.surface, in: RoundedRectangle(cornerRadius: 2))
                         .foregroundStyle(Color(rgb: theme.palette.text))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 10).stroke(
+                            RoundedRectangle(cornerRadius: 2).stroke(
                                 theme == app ? app.accent : .clear, lineWidth: 2))
                     }
                     .buttonStyle(.plain)
@@ -302,7 +332,7 @@ struct ThemePicker: View {
             }
             .font(Font(previewFont)).lineLimit(1).padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(rgb: palette.terminal), in: RoundedRectangle(cornerRadius: 8))
+            .background(Color(rgb: palette.terminal), in: RoundedRectangle(cornerRadius: 2))
         }
     }
 }

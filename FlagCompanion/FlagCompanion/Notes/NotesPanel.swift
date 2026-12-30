@@ -86,7 +86,7 @@ private struct MarkdownBlockView: View {
                 .font(.body.monospaced())
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(8)
-                .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 2))
         case .paragraph(let text):
             inlineMarkdown(text)
         }
@@ -124,7 +124,7 @@ private struct MarkdownScreenshot: View {
                     Image(decorative: image, scale: 1)
                         .resizable().scaledToFit()
                         .frame(maxWidth: CGFloat(image.width))
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                        .clipShape(RoundedRectangle(cornerRadius: 2))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(alt.isEmpty ? url.lastPathComponent : alt)

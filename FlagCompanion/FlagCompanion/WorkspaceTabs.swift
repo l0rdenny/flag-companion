@@ -38,7 +38,7 @@ struct WorkspaceTabs<ID: Hashable & Sendable, Tab: View, Add: View>: View {
     @ViewBuilder let add: () -> Add
     @Environment(\.appTheme) private var theme
     @ScaledMetric private var height = 32
-    @ScaledMetric private var minWidth = 110
+    @ScaledMetric private var minWidth = 132
     @ScaledMetric private var maxWidth = 194
     @State private var hoveringAdd = false
     @State private var firstVisible = 0
@@ -57,8 +57,10 @@ struct WorkspaceTabs<ID: Hashable & Sendable, Tab: View, Add: View>: View {
                     if !ids.isEmpty {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: TabStripLayout.gap) {
-                                ForEach(ids, id: \.self) { id in
-                                    tab(id).frame(width: layout.width, height: height).id(id)
+                                ForEach(Array(ids.enumerated()), id: \.element) { index, id in
+                                    tab(id)
+                                        .environment(\.workspaceTabNumber, index + 1)
+                                        .frame(width: layout.width, height: height).id(id)
                                 }
                                 .reorderable()
                             }
@@ -101,7 +103,7 @@ struct WorkspaceTabs<ID: Hashable & Sendable, Tab: View, Add: View>: View {
                         .tint(hoveringAdd ? theme.accent : Color(rgb: theme.palette.text))
                         .font(.title3)
                         .frame(width: height, height: height)
-                        .background(theme.accent.opacity(hoveringAdd ? 0.16 : 0), in: Circle())
+                        .background(theme.accent.opacity(hoveringAdd ? 0.16 : 0), in: Rectangle())
                         .contentShape(Rectangle())
                         .onHover { hoveringAdd = $0 }
                         .animation(.easeOut(duration: 0.12), value: hoveringAdd)
@@ -153,6 +155,23 @@ struct WorkspaceTabs<ID: Hashable & Sendable, Tab: View, Add: View>: View {
     }
 }
 
+struct WorkspaceTabNumber: View {
+    let selected: Bool
+    @Environment(\.appTheme) private var theme
+    @Environment(\.workspaceTabNumber) private var number
+
+    var body: some View {
+        Text("[\(number)]")
+            .font(.system(.caption, design: .monospaced))
+            .foregroundStyle(
+                selected
+                    ? (theme.solidTabs ? theme.base : theme.accent)
+                    : Color(rgb: theme.palette.secondary)
+            )
+            .accessibilityHidden(true)
+    }
+}
+
 struct WorkspaceTab<Title: View>: View {
     let name: String
     let selected: Bool
@@ -166,32 +185,43 @@ struct WorkspaceTab<Title: View>: View {
     var body: some View {
         HStack(spacing: 4) {
             title()
+                .font(
+                    .system(.callout, design: .monospaced, weight: selected ? .semibold : .regular)
+                )
                 .lineLimit(1)
                 .help(name)
             Button(action: close) {
                 Image(systemName: "xmark")
                     .font(.caption.weight(.semibold))
                     .frame(width: 20, height: 20)
-                    .background(Color.primary.opacity(hoveringClose ? 0.14 : 0), in: Circle())
-                    .contentShape(Circle())
+                    .background(Color.primary.opacity(hoveringClose ? 0.14 : 0), in: Rectangle())
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .onHover { hoveringClose = $0 }
             .accessibilityLabel("Close \(name)")
             .help("Close \(name)")
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 6)
+        .padding(.leading, 6)
+        .padding(.trailing, 3)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(
-            Color(rgb: selected || hovering ? theme.palette.text : theme.palette.secondary)
+            selected && theme.solidTabs
+                ? theme.base
+                : Color(rgb: selected || hovering ? theme.palette.text : theme.palette.secondary)
         )
-        .background(Color.primary.opacity(selected ? 0.16 : hovering ? 0.07 : 0), in: Capsule())
-        .background(theme.accent.opacity(flashing ? 0.4 : 0), in: Capsule())
-        .overlay(
-            Capsule().strokeBorder(Color.primary.opacity(selected ? 0.09 : 0)).allowsHitTesting(
-                false)
+        .background(
+            theme.accent.opacity(
+                selected && theme.solidTabs
+                    ? (flashing ? 0.75 : 1) : flashing ? 0.4 : selected ? 0.12 : hovering ? 0.06 : 0
+            )
         )
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(selected ? theme.accent : Color(rgb: theme.palette.edge))
+                .frame(height: selected ? 2 : 1)
+                .allowsHitTesting(false)
+        }
         .onHover { hovering = $0 }
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
