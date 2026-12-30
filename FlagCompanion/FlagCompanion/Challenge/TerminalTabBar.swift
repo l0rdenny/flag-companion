@@ -20,7 +20,7 @@ struct TerminalTabBar: View {
                 .help("New Tab (⌘T)")
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .padding(.vertical, 3)
         .background(theme.surface)
     }
 }
@@ -36,7 +36,8 @@ private struct TerminalTabButton: View {
 
     var body: some View {
         WorkspaceTab(name: tab.name, selected: isSelected, close: { workspace.requestClose(tab) }) {
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
+                WorkspaceTabNumber(selected: isSelected)
                 if tab.recordingOverflow {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)

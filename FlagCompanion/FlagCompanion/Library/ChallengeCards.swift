@@ -27,7 +27,7 @@ private struct CategorySymbol: View {
             .font(tile ? .title2 : .body)
             .foregroundStyle(tint)
             .frame(width: size, height: size)
-            .background(tile ? tint.opacity(0.13) : .clear, in: RoundedRectangle(cornerRadius: 10))
+            .background(tile ? tint.opacity(0.13) : .clear, in: RoundedRectangle(cornerRadius: 2))
             .accessibilityHidden(true)
     }
 }
@@ -54,7 +54,7 @@ struct RecentChallengeCard: View {
     @Environment(\.appTheme) private var theme
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 12)
+        let shape = RoundedRectangle(cornerRadius: 2)
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 CategorySymbol(category: challenge.metadata.category, tile: true)
@@ -113,7 +113,7 @@ struct ChallengeLine: View {
                     .font(.caption.weight(.medium)).monospacedDigit()
                     .foregroundStyle(Color(rgb: theme.palette.secondary))
                     .padding(.horizontal, 7).padding(.vertical, 3)
-                    .background(theme.surface, in: RoundedRectangle(cornerRadius: 5))
+                    .background(theme.surface, in: RoundedRectangle(cornerRadius: 2))
                     .fixedSize()
             }
             if challenge.metadata.flag != nil {

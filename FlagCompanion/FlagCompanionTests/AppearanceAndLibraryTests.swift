@@ -7,14 +7,16 @@ import Testing
 
 @MainActor
 @Test func bundledPalettesHaveFullANSITables() {
-    #expect(AppTheme.allCases.count == 10)
+    #expect(AppTheme.allCases.count == 12)
     for theme in AppTheme.allCases {
         #expect(theme.palette.ansi.count == 16)
         #expect(theme.palette.ansi.allSatisfy { $0 <= 0xFFFFFF })
         #expect(theme.palette.text != theme.palette.terminal)
     }
-    #expect(AppTheme.companion.palette.terminal == 0x111416)
-    #expect(AppTheme.companion.palette.cursor == 0x78C59A)
+    #expect(AppTheme.companion.palette.terminal == 0x0F130F)
+    #expect(AppTheme.companion.palette.cursor == 0x98D78D)
+    #expect(AppTheme.unix.palette.terminal == 0x000000)
+    #expect(AppTheme.oficina.palette.accent == 0xFFBF00)
 }
 
 @MainActor

@@ -88,7 +88,7 @@ struct RecordingBar: View {
     var body: some View {
         HStack(spacing: 8) {
             Circle().fill(indicator).frame(width: 7, height: 7)
-            Text(tab.status).font(.caption).fixedSize()
+            Text(tab.status).font(.system(.caption, design: .monospaced)).fixedSize()
             Button(tab.isPaused ? "Resume" : "Pause") { tab.togglePause() }
                 .disabled(tab.recordingOverflow)
             Spacer(minLength: 0)
@@ -112,13 +112,13 @@ struct RecordingBar: View {
             .help("Send to Findings (⌃⌘A)")
         }
         .padding(.horizontal, 12)
-        .frame(height: 44)
+        .frame(height: 38)
         .background(theme.surface)
         .overlay(alignment: .topTrailing) {
             if let notice = tab.notice {
                 Text(notice).font(.caption).lineLimit(2)
                     .padding(8)
-                    .background(theme.surface, in: RoundedRectangle(cornerRadius: 7))
+                    .background(theme.surface, in: RoundedRectangle(cornerRadius: 2))
                     .padding(.trailing, 10)
                     .alignmentGuide(.top) { $0[.bottom] + 8 }
                     .allowsHitTesting(false)
@@ -167,7 +167,7 @@ struct EvidenceMenu: View {
         .fixedSize()
         .padding(6)
         .foregroundStyle(Color(rgb: theme.palette.text))
-        .background(theme.surface, in: RoundedRectangle(cornerRadius: 10))
+        .background(theme.surface, in: RoundedRectangle(cornerRadius: 2))
         .shadow(color: .black.opacity(0.24), radius: 10, y: 3)
         .focusable()
         .focusEffectDisabled()
@@ -191,7 +191,7 @@ struct EvidenceMenu: View {
         .buttonStyle(.plain)
         .background(
             hovered == title ? theme.accent.opacity(0.15) : .clear,
-            in: RoundedRectangle(cornerRadius: 6)
+            in: RoundedRectangle(cornerRadius: 2)
         )
         .onHover { inside in hovered = inside ? title : nil }
         .disabled(!enabled)

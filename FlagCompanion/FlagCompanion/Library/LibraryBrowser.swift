@@ -44,7 +44,7 @@ struct LibraryBrowser: View {
                     .id(LibraryCreation.ctf)
                     if model.creation == .ctf {
                         LibraryCreationForm(model: model, ctf: nil)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .clipShape(RoundedRectangle(cornerRadius: 2))
                     }
                     ForEach(folders) { folder in
                         folderCard(folder)
@@ -146,7 +146,7 @@ struct LibraryBrowser: View {
     private func folderCard(_ ctf: LibraryCTF) -> some View {
         let expanded = !collapsed.contains(ctf.folder)
         let editing = model.creation == .challenge(ctf.folder)
-        let shape = RoundedRectangle(cornerRadius: 12)
+        let shape = RoundedRectangle(cornerRadius: 2)
         return VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Button {
@@ -227,7 +227,7 @@ struct LibraryBrowser: View {
             .focused($rowFocus, equals: item.folder)
             .overlay {
                 if rowFocus == item.folder {
-                    RoundedRectangle(cornerRadius: 5)
+                    RoundedRectangle(cornerRadius: 2)
                         .strokeBorder(theme.accent.opacity(0.75), lineWidth: 1)
                         .padding(.horizontal, 2)
                         .allowsHitTesting(false)
